@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import net from 'node:net'
 import path from 'node:path'
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createGateway } from '../lib/gateway.js'
 
 const verification = new URL('../.verification/', import.meta.url)
@@ -107,4 +107,50 @@ test('occupied ports stay offline and their listener survives removal and shutdo
   const bytes = await new Promise((resolve, reject) => { socket.on('data', resolve); socket.on('error', reject) })
   assert.equal(bytes.toString(), 'occupied')
   socket.destroy()
+})
+
+test('SSH manager reports failed connections, retries them, and persists disconnection without changing SSH configuration', async t => {
+  const directory = await mkdtemp(new URL('manager-',verification))
+  t.after(() => rm(directory,{recursive:true,force:true}))
+  const configFile = path.join(directory,'config')
+  const configuration = 'Host unavailable\n HostName 127.0.0.1\n User root\n Port 1\n ServerAliveInterval 30\n'
+  await writeFile(configFile,configuration)
+  const listener = net.createServer()
+  const localPort = await listen(listener)
+  t.after(() => new Promise(resolve => listener.close(resolve)))
+  const host = {id:'unavailable',label:'Saved machine',sshAlias:'root@unavailable',localPort,remotePort:18081,token:'private-token-must-stay-private'}
+  const {gateway,base} = await fixture(t,{hosts:[host],sshConfigFile:configFile})
+  const read = async () => (await (await fetch(`${base}/manage/ssh`)).json())
+  const action = async body => {
+    const response = await fetch(`${base}/manage/ssh`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})
+    const result = await response.json()
+    assert.equal(response.status,200,JSON.stringify(result))
+    return result
+  }
+  let result = await read()
+  assert.equal(result.hosts[0].connection.hostId,host.id)
+  assert.equal(result.hosts[0].connection.state,'failed')
+  assert.match(result.hosts[0].connection.error,/occupied/)
+  assert(!JSON.stringify(result).includes(host.token))
+  const retry = await action({action:'connect',alias:'unavailable'})
+  for (let attempt=0;attempt<100;attempt++) {
+    result = await read()
+    if (result.operations.find(op => op.id === retry.operation.id)?.phase === 'failed') break
+    await new Promise(resolve => setTimeout(resolve,20))
+  }
+  assert.equal(result.operations.at(-1).phase,'failed')
+  assert.equal(result.hosts[0].connection.state,'failed')
+  await action({action:'disconnect',alias:'unavailable'})
+  assert.deepEqual(gateway.status().hosts,[])
+  result = await read()
+  assert.equal(result.hosts[0].alias,'unavailable')
+  assert.equal(result.hosts[0].connection,undefined)
+  assert.deepEqual(result.operations,[])
+  assert.equal(await readFile(configFile,'utf8'),configuration)
+  gateway.stop()
+  const restarted = createGateway({gatewayPort:0,hostsFile:gateway.status().hostsFile,hosts:[host],sshConfigFile:configFile},{info(){},warn(){}})
+  t.after(() => restarted.stop())
+  await restarted.start()
+  assert.deepEqual(restarted.status().hosts,[])
+  assert.equal(listener.listening,true)
 })

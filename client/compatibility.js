@@ -1,5 +1,5 @@
-export const supportedVersion = '0.2.2-rc.1'
-export const supportedHostVersions = [supportedVersion, '0.2.2-rc.3']
+export const supportedVersion = '0.3.0-rc.2'
+export const supportedHostVersions = [supportedVersion]
 
 export function assertCompatible(ctx, runtime, version) {
   if (!supportedHostVersions.includes(version)) throw new Error(`远程机器插件适配 DSH ${supportedHostVersions.join('、')}，当前版本为 ${version}`)

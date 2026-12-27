@@ -25,6 +25,16 @@ __export(entry_exports, {
 module.exports = __toCommonJS(entry_exports);
 
 // node_modules/@deepseek-ai/dsh-util-crypto/lib/index.js
+function hasNativeBase64Decoder(constructor) {
+  return "fromBase64" in constructor;
+}
+function base64ToBytes(text) {
+  if (hasNativeBase64Decoder(Uint8Array)) return Uint8Array.fromBase64(text);
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
 function randomUUID() {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
   const hex = Array.from(bytes, (byte, index) => {
@@ -38,1257 +48,9 @@ function brandNumber(value) {
   return value;
 }
 
-// node_modules/@deepseek-ai/dsh-session/lib/types/types.js
-function SessionSeq(value) {
-  if (!Number.isSafeInteger(value) || value < 0 || Object.is(value, -0)) {
-    throw new TypeError(`SessionSeq must be a non-negative safe integer, got ${String(value)}`);
-  }
-  return brandNumber(value);
-}
-function SessionLogOffset(value) {
-  if (!Number.isSafeInteger(value) || value < 0 || Object.is(value, -0)) {
-    throw new TypeError(`SessionLogOffset must be a non-negative safe integer, got ${String(value)}`);
-  }
-  return brandNumber(value);
-}
-
-// node_modules/@deepseek-ai/dsh-typert-protocol/lib/index.js
-var import_cordis = require("@deepseek-ai/cordis");
-var RemoteError = class extends Error {
-  code;
-  details;
-  /** Structural marker: cross-realm/bundle identification never uses instanceof. */
-  isDSHRemoteError = true;
-  /**
-  * @param code - stable failure code declared in {@link RemoteErrorDetailsMap}.
-  * @param message - human diagnostic carried across the wire.
-  * @param details - structured payload typed by the code.
-  * @param options - standard Error options (`cause` survives in-process only).
-  */
-  constructor(code, message, details, options) {
-    super(message, options);
-    this.code = code;
-    this.details = details;
-    this.name = "RemoteError";
-  }
-};
-function remoteErrorOf(value) {
-  if (typeof value === "object" && value !== null && value.isDSHRemoteError === true && typeof value.code === "string") return value;
-}
-function isRemoteJsonValue(value) {
-  return visitJsonValue(value, /* @__PURE__ */ new Set());
-}
-function visitJsonValue(value, ancestors) {
-  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
-  if (typeof value === "number") return Number.isFinite(value) && !Object.is(value, -0);
-  if (typeof value !== "object") return false;
-  if (ancestors.has(value)) return false;
-  ancestors.add(value);
-  try {
-    if (Array.isArray(value)) {
-      if (Object.getPrototypeOf(value) !== Array.prototype || Reflect.ownKeys(value).length !== value.length + 1) return false;
-      for (let index = 0; index < value.length; index++) if (!Object.hasOwn(value, index) || !visitJsonValue(value[index], ancestors)) return false;
-      return true;
-    }
-    const prototype = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) return false;
-    for (const key of Reflect.ownKeys(value)) {
-      if (typeof key !== "string") return false;
-      if (Object.getOwnPropertyDescriptor(value, key)?.enumerable !== true || !visitJsonValue(Reflect.get(value, key), ancestors)) return false;
-    }
-    return true;
-  } finally {
-    ancestors.delete(value);
-  }
-}
-
-// node_modules/@deepseek-ai/dsh-api-gateway/lib/types/client/index.js
-var import_cordis2 = require("@deepseek-ai/cordis");
-
-// node_modules/@deepseek-ai/dsh-api-gateway/lib/types/stream-protocol.js
-var REMOTE_STREAM_MUX_PATH = "/api/remote.mux";
-function projectRemoteEventRejection(reason) {
-  const record = typeof reason === "object" && reason !== null ? reason : void 0;
-  const name = stringProperty(record, "name") ?? "Error";
-  const message = stringProperty(record, "message") ?? String(reason);
-  const code = stringProperty(record, "code");
-  const details = record === void 0 ? void 0 : Reflect.get(record, "details");
-  return {
-    name,
-    message,
-    ...code === void 0 ? {} : { code },
-    ...details === void 0 || !isRemoteJsonValue(details) ? {} : { details }
-  };
-}
-function parseRemoteStreamServerMessage(text) {
-  return parseMessage(text, (value) => {
-    if (value.type === "item" && (exactKeys(value, ["type", "streamId"]) || exactKeys(value, ["type", "streamId", "value"])) && validId(value.streamId)) {
-      return value;
-    }
-    if (value.type === "end" && exactKeys(value, ["type", "streamId"]) && validId(value.streamId)) {
-      return value;
-    }
-    if (value.type === "error" && exactKeys(value, ["type", "streamId", "error"]) && validId(value.streamId) && isRecord(value.error) && exactKeys(value.error, ["code", "message", "details"]) && typeof value.error.code === "string" && typeof value.error.message === "string" && isRecord(value.error.details)) {
-      return value;
-    }
-    throw new Error("api gateway: invalid Remote stream server message");
-  });
-}
-function parseMessage(text, validate) {
-  let decoded;
-  try {
-    decoded = JSON.parse(text);
-  } catch (cause) {
-    throw new Error("api gateway: Remote stream message is not JSON", { cause });
-  }
-  if (!isRecord(decoded))
-    throw new Error("api gateway: Remote stream message must be an object");
-  return validate(decoded);
-}
-function isRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function exactKeys(value, expected) {
-  const keys = Reflect.ownKeys(value);
-  return keys.length === expected.length && expected.every((key) => Object.hasOwn(value, key));
-}
-function validId(value) {
-  return typeof value === "string" && value.length > 0;
-}
-function stringProperty(value, key) {
-  if (value === void 0)
-    return void 0;
-  const candidate = Reflect.get(value, key);
-  return typeof candidate === "string" ? candidate : void 0;
-}
-
-// node_modules/@deepseek-ai/dsh-deque/lib/index.js
-var MIN_CAPACITY = 16;
-var Deque = class {
-  buffer = new Array(MIN_CAPACITY);
-  head = 0;
-  count = 0;
-  /** Number of entries available to remove. */
-  get size() {
-    return this.count;
-  }
-  /**
-  * Append one entry after the current tail.
-  * @param value - entry to append.
-  */
-  pushBack(value) {
-    this.ensureCapacity();
-    const tail = this.head + this.count;
-    this.buffer[tail < this.buffer.length ? tail : tail - this.buffer.length] = value;
-    this.count += 1;
-  }
-  /**
-  * Insert one entry before the current head.
-  * @param value - entry to prepend.
-  */
-  pushFront(value) {
-    this.ensureCapacity();
-    this.head = this.head === 0 ? this.buffer.length - 1 : this.head - 1;
-    this.buffer[this.head] = value;
-    this.count += 1;
-  }
-  /**
-  * Remove the current head entry and clear its retained reference.
-  * Callers whose element type includes `undefined` use {@link size} to
-  * distinguish an empty deque from an `undefined` entry.
-  * @returns the removed entry, or `undefined` when the deque is empty.
-  */
-  popFront() {
-    if (this.count === 0) return void 0;
-    const value = this.buffer[this.head];
-    this.buffer[this.head] = void 0;
-    this.head += 1;
-    if (this.head === this.buffer.length) this.head = 0;
-    this.count -= 1;
-    this.compact();
-    return value;
-  }
-  /** Drop every entry and release the current backing storage. */
-  clear() {
-    this.buffer = new Array(MIN_CAPACITY);
-    this.head = 0;
-    this.count = 0;
-  }
-  ensureCapacity() {
-    if (this.count < this.buffer.length) return;
-    this.resize(this.buffer.length * 2);
-  }
-  compact() {
-    if (this.count === 0) {
-      this.head = 0;
-      return;
-    }
-    if (this.buffer.length > MIN_CAPACITY && this.count <= this.buffer.length / 4) this.resize(Math.max(MIN_CAPACITY, this.buffer.length / 2));
-  }
-  resize(capacity) {
-    const next = new Array(capacity);
-    let source = this.head;
-    for (let index = 0; index < this.count; index += 1) {
-      next[index] = this.buffer[source];
-      source += 1;
-      if (source === this.buffer.length) source = 0;
-    }
-    this.buffer = next;
-    this.head = 0;
-  }
-};
-
-// node_modules/@deepseek-ai/dsh-api-gateway/lib/types/client/stream-client.js
-var RemoteStreamCarrierError = class extends Error {
-  /**
-   * @param message - physical carrier failure description.
-   * @param options - optional causal error.
-   */
-  constructor(message, options) {
-    super(message, options);
-    this.name = "RemoteStreamCarrierError";
-  }
-};
-var UPLINK_DONE = { value: void 0, done: true };
-var RemoteStreamMuxClient = class {
-  openSocket;
-  waitForReconnect;
-  socket;
-  cancelCandidate;
-  keepAlive;
-  revision = 0;
-  streams = /* @__PURE__ */ new Map();
-  waiters = /* @__PURE__ */ new Set();
-  socketClosures = /* @__PURE__ */ new Set();
-  running = false;
-  disposed = false;
-  failure;
-  /**
-   * @param openSocket - selected authenticated carrier; omission uses the browser socket.
-   * @param waitForReconnect - answering Clients wait for Connection to replace a lost socket; passive Clients fail later opens immediately.
-   */
-  constructor(openSocket = () => new WebSocket(remoteStreamUrl()), waitForReconnect = false) {
-    this.openSocket = openSocket;
-    this.waitForReconnect = waitForReconnect;
-  }
-  /** Ensure a physical attempt exists, following the current attempt once if needed. */
-  start() {
-    if (this.disposed)
-      return;
-    this.running = true;
-    if (this.socket?.readyState === 1)
-      return;
-    const pending = this.keepAlive;
-    if (pending === void 0)
-      this.maintain();
-    else
-      void pending.then(() => {
-        this.maintain();
-      });
-  }
-  /** Cancel the current socket or retry wait and start a fresh attempt immediately. */
-  reconnect() {
-    if (!this.running || this.disposed)
-      return;
-    const failure = new RemoteStreamCarrierError("api gateway: Remote stream reconnect requested");
-    const pending = this.keepAlive;
-    this.revision++;
-    this.failure = void 0;
-    this.cancelCandidate?.(failure);
-    const socket = this.socket;
-    if (socket !== void 0) {
-      this.socket = void 0;
-      this.failAll(failure);
-      socket.close(4e3, "reconnect requested");
-    }
-    if (pending === void 0)
-      this.maintain();
-    else
-      void pending.then(() => {
-        this.maintain();
-      });
-  }
-  /**
-   * Open one logical stream on the persistent physical connection.
-   * After an established socket is lost, answering Clients wait for Connection
-   * to reconnect or for their signal to abort; passive Clients reject immediately.
-   * An initial socket failure rejects both modes.
-   * @param endpoint - Typert Remote stream endpoint.
-   * @param payload - endpoint request encoded on the wire.
-   * @param signal - cancellation for this logical stream.
-   * @param uplink - the Client's items: each is sent as an `item` frame, its end as `end`; its `return()`
-   * runs when the stream finishes, and its failure cancels the stream and fails the downlink.
-   * @returns Host items until completion, cancellation, or failure.
-   */
-  async *open(endpoint, payload, signal, uplink) {
-    signal.throwIfAborted();
-    const streamId = randomUUID();
-    const inbox = new StreamInbox();
-    const stream = { inbox, pump: void 0 };
-    let carrier;
-    let opened = false;
-    let terminal = false;
-    const abort = () => {
-      inbox.fail(signal.reason);
-    };
-    signal.addEventListener("abort", abort, { once: true });
-    try {
-      const socket = await this.waitForSocket(signal);
-      signal.throwIfAborted();
-      carrier = socket;
-      this.streams.set(streamId, stream);
-      this.send(socket, { type: "open", streamId, endpoint, payload });
-      opened = true;
-      if (uplink !== void 0)
-        stream.pump = this.pumpUplink(socket, streamId, uplink, signal, inbox);
-      while (true) {
-        const frame = await inbox.next();
-        signal.throwIfAborted();
-        if (frame.type === "item") {
-          yield frame.value;
-          continue;
-        }
-        terminal = true;
-        if (frame.type === "error") {
-          throw new RemoteError(frame.error.code, frame.error.message, frame.error.details);
-        }
-        return;
-      }
-    } finally {
-      signal.removeEventListener("abort", abort);
-      this.streams.delete(streamId);
-      stream.pump?.stop();
-      if (opened && !terminal && carrier?.readyState === 1) {
-        this.send(carrier, { type: "cancel", streamId });
-      }
-      if (stream.pump !== void 0)
-        await stream.pump.done;
-    }
-  }
-  /**
-   * Send the caller's uplink items on this generation's socket. `stop()`
-   * interrupts a pump blocked on `uplink.next()` and releases the iterator: a
-   * handle's queue closes at once, so `send()` throws from then on, and any
-   * other iterator's `return()` is invoked without being awaited because a
-   * generator blocked in `next()` only completes it once it yields.
-   */
-  pumpUplink(socket, streamId, uplink, signal, inbox) {
-    let stopped;
-    const interruption = { value: void 0, done: true };
-    const uplinkIterator = uplink[Symbol.asyncIterator]();
-    const state = { stopping: false, exhausted: false, released: false };
-    const release = () => {
-      if (state.released || state.exhausted)
-        return;
-      state.released = true;
-      if (uplink instanceof ClientUplinkQueue)
-        uplink.close();
-      void Promise.resolve().then(() => uplinkIterator.return?.()).catch(() => void 0);
-    };
-    const done = (async () => {
-      try {
-        while (true) {
-          const stoppingBeforeRead = state.stopping;
-          if (stoppingBeforeRead)
-            return;
-          stopped = Promise.withResolvers();
-          const next = await Promise.race([uplinkIterator.next(), stopped.promise]);
-          stopped = void 0;
-          if (state.stopping || next === interruption || signal.aborted || this.socket !== socket)
-            return;
-          if (next.done === true) {
-            state.exhausted = true;
-            break;
-          }
-          this.send(socket, { type: "item", streamId, value: next.value });
-        }
-        this.send(socket, { type: "end", streamId });
-      } catch (error) {
-        inbox.fail(error);
-      } finally {
-        stopped = void 0;
-        release();
-      }
-    })();
-    return {
-      done,
-      stop: () => {
-        if (state.stopping)
-          return;
-        state.stopping = true;
-        stopped?.resolve(interruption);
-        release();
-      }
-    };
-  }
-  /**
-   * Permanently stop the carrier, close the physical socket, and fail every
-   * active logical stream.
-   * @returns once the connection attempt and every physical socket have closed.
-   */
-  async close() {
-    if (!this.disposed) {
-      this.disposed = true;
-      this.running = false;
-      const error = new Error("api gateway: Remote stream client disposed");
-      this.failAll(error);
-      for (const waiter of [...this.waiters])
-        waiter.reject(error);
-      this.cancelCandidate?.(error);
-      const socket = this.socket;
-      this.socket = void 0;
-      socket?.close(1e3, "disposed");
-    }
-    await this.keepAlive;
-    await Promise.all(this.socketClosures);
-  }
-  async connect() {
-    const socket = this.openSocket(REMOTE_STREAM_MUX_PATH);
-    const closed = new Promise((resolve) => {
-      socket.addEventListener("close", () => {
-        resolve();
-      }, { once: true });
-    });
-    this.socketClosures.add(closed);
-    void closed.then(() => {
-      this.socketClosures.delete(closed);
-    });
-    const connecting = new Promise((resolve, reject) => {
-      let settled = false;
-      const rejectCandidate = (error) => {
-        settled = true;
-        socket.removeEventListener("open", opened);
-        socket.removeEventListener("message", received);
-        this.cancelCandidate = void 0;
-        if (socket.readyState < 2)
-          socket.close();
-        reject(error);
-      };
-      const opened = () => {
-        settled = true;
-        this.cancelCandidate = void 0;
-        this.socket = socket;
-        for (const waiter of [...this.waiters])
-          waiter.resolve(socket);
-        resolve(socket);
-      };
-      const failed = () => {
-        if (!settled) {
-          rejectCandidate(new RemoteStreamCarrierError("api gateway: Remote stream WebSocket failed to open"));
-          return;
-        }
-        const error = new RemoteStreamCarrierError("api gateway: Remote stream WebSocket failed");
-        this.lost(socket, error);
-        if (socket.readyState < 2)
-          socket.close();
-      };
-      const closed2 = () => {
-        socket.removeEventListener("open", opened);
-        socket.removeEventListener("error", failed);
-        socket.removeEventListener("message", received);
-        if (!settled) {
-          rejectCandidate(new RemoteStreamCarrierError("api gateway: Remote stream WebSocket closed before opening"));
-          return;
-        }
-        this.lost(socket);
-      };
-      const received = (event) => {
-        this.receive(socket, event.data);
-      };
-      this.cancelCandidate = rejectCandidate;
-      socket.addEventListener("open", opened, { once: true });
-      socket.addEventListener("error", failed);
-      socket.addEventListener("message", received);
-      socket.addEventListener("close", closed2, { once: true });
-    });
-    return connecting;
-  }
-  waitForSocket(signal) {
-    signal.throwIfAborted();
-    if (this.socket?.readyState === 1)
-      return Promise.resolve(this.socket);
-    if (this.disposed)
-      return Promise.reject(new Error("api gateway: Remote stream client disposed"));
-    if (!this.running)
-      return Promise.reject(new Error("api gateway: Remote stream client not started"));
-    if (this.failure !== void 0)
-      return Promise.reject(this.failure);
-    return new Promise((resolve, reject) => {
-      const aborted = () => {
-        waiter.reject(signal.reason);
-      };
-      const cleanup = () => {
-        this.waiters.delete(waiter);
-        signal.removeEventListener("abort", aborted);
-      };
-      const waiter = {
-        revision: this.revision,
-        resolve: (socket) => {
-          cleanup();
-          resolve(socket);
-        },
-        reject: (error) => {
-          cleanup();
-          reject(error);
-        }
-      };
-      this.waiters.add(waiter);
-      signal.addEventListener("abort", aborted, { once: true });
-    });
-  }
-  receive(socket, data) {
-    if (socket !== this.socket)
-      return;
-    try {
-      if (typeof data !== "string")
-        throw new Error("api gateway: Remote stream WebSocket requires text messages");
-      const frame = parseRemoteStreamServerMessage(data);
-      const stream = this.streams.get(frame.streamId);
-      if (stream === void 0)
-        return;
-      stream.inbox.push(frame);
-      if (frame.type !== "item")
-        stream.pump?.stop();
-    } catch (error) {
-      const failure = new RemoteStreamCarrierError("api gateway: invalid Remote stream frame", { cause: error });
-      this.failAll(failure);
-      this.lost(socket, failure);
-      socket.close(4002, "invalid Remote stream frame");
-    }
-  }
-  lost(socket, error = new RemoteStreamCarrierError("api gateway: Remote stream WebSocket closed")) {
-    if (this.socket !== socket)
-      return;
-    this.socket = void 0;
-    if (!this.waitForReconnect)
-      this.failure = error;
-    this.failAll(error);
-    if (!this.waitForReconnect) {
-      for (const waiter of [...this.waiters])
-        waiter.reject(error);
-    }
-  }
-  maintain() {
-    if (!this.running || this.disposed)
-      return;
-    if (this.socket?.readyState === 1 || this.keepAlive !== void 0)
-      return;
-    const revision = this.revision;
-    this.failure = void 0;
-    const task = this.connect().then(() => void 0, (error) => {
-      if (!this.running)
-        return;
-      const failure = error instanceof RemoteStreamCarrierError ? error : new RemoteStreamCarrierError("api gateway: Remote stream WebSocket failed to open", { cause: error });
-      if (this.revision === revision)
-        this.failure = failure;
-      for (const waiter of [...this.waiters]) {
-        if (waiter.revision <= revision)
-          waiter.reject(failure);
-      }
-    });
-    this.keepAlive = task;
-    void task.then(() => {
-      this.keepAlive = void 0;
-    });
-  }
-  failAll(error) {
-    for (const stream of this.streams.values()) {
-      stream.inbox.fail(error);
-      stream.pump?.stop();
-    }
-  }
-  send(socket, message) {
-    socket.send(JSON.stringify(message));
-  }
-};
-var StreamInbox = class {
-  frames = new Deque();
-  wake;
-  failure;
-  push(frame) {
-    if (this.failure !== void 0)
-      return;
-    this.frames.pushBack(frame);
-    this.wake?.();
-    this.wake = void 0;
-  }
-  fail(error) {
-    if (this.failure !== void 0)
-      return;
-    this.failure = error instanceof Error ? error : new Error(String(error), { cause: error });
-    this.frames.clear();
-    this.wake?.();
-    this.wake = void 0;
-  }
-  async next() {
-    while (this.frames.size === 0) {
-      if (this.failure !== void 0)
-        throw this.failure;
-      await new Promise((resolve) => {
-        this.wake = resolve;
-      });
-    }
-    return this.frames.popFront();
-  }
-};
-var ClientUplinkQueue = class {
-  endpoint;
-  items = new Deque();
-  ended = false;
-  closed = false;
-  wake;
-  /** @param endpoint - canonical Remote endpoint named by failures. */
-  constructor(endpoint) {
-    this.endpoint = endpoint;
-  }
-  /**
-   * Queue one item for the carrier.
-   * @param item - item the Host validates against the method's uplink codec.
-   * @throws {Error} after `end()` or once the stream has terminated.
-   */
-  push(item) {
-    if (this.closed)
-      throw new Error(`client api: ${this.endpoint} stream has terminated`);
-    if (this.ended)
-      throw new Error(`client api: ${this.endpoint} uplink was ended`);
-    this.items.pushBack(item);
-    this.signal();
-  }
-  /** Half-close: the carrier reads the queued items, then `end`. Idempotent; ignored after termination. */
-  end() {
-    if (this.ended || this.closed)
-      return;
-    this.ended = true;
-    this.signal();
-  }
-  /** The carrier stopped reading: the logical stream terminated or was disposed. Idempotent. */
-  close() {
-    if (this.closed)
-      return;
-    this.closed = true;
-    this.items.clear();
-    this.signal();
-  }
-  [Symbol.asyncIterator]() {
-    return this;
-  }
-  /**
-   * Take the next queued item, waiting for one; ends after `end()` or `close()`.
-   * @returns the next item, or the end of the uplink.
-   * @throws {Error} when a read is already pending.
-   */
-  async next() {
-    while (true) {
-      if (this.closed)
-        return UPLINK_DONE;
-      if (this.items.size > 0)
-        return { value: this.items.popFront(), done: false };
-      if (this.ended)
-        return UPLINK_DONE;
-      if (this.wake !== void 0)
-        throw new Error(`client api: ${this.endpoint} uplink has one pending read`);
-      await new Promise((resolve) => {
-        this.wake = resolve;
-      });
-    }
-  }
-  /**
-   * The carrier is done with the uplink: close it.
-   * @returns the end of the uplink.
-   */
-  return() {
-    this.close();
-    return Promise.resolve(UPLINK_DONE);
-  }
-  signal() {
-    const wake = this.wake;
-    this.wake = void 0;
-    wake?.();
-  }
-};
-function remoteStreamUrl() {
-  const globals = globalThis;
-  const url = new URL(REMOTE_STREAM_MUX_PATH.slice(1), globals.__DSH_TRANSPORT__?.streamBaseUrl ?? document.baseURI);
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  return url.href;
-}
-
-// node_modules/@deepseek-ai/dsh-api-gateway/lib/types/client/remote-stream.js
-var RemoteStream = class {
-  connection;
-  options;
-  lifetime = new AbortController();
-  generationAbort;
-  iterator;
-  closing;
-  revision = 0;
-  taken = false;
-  /**
-   * @param connection - observable Host generation source used to pace retries.
-   * @param options - domain stream opener, end classification, and diagnostics.
-   */
-  constructor(connection, options) {
-    this.connection = connection;
-    this.options = options;
-  }
-  /** Cancellation lifetime shared by the stream and sibling page requests. */
-  get signal() {
-    return this.lifetime.signal;
-  }
-  /** Interrupt the current generation and immediately request a replacement. */
-  restart() {
-    if (this.lifetime.signal.aborted)
-      return;
-    this.revision++;
-    this.generationAbort?.abort(new Error(`${this.options.name} generation restarted`));
-  }
-  /**
-   * Permanently stop this stream and wait for its iterator to close.
-   * @returns when the active generation and consumer iterator are quiescent.
-   */
-  dispose() {
-    if (this.closing !== void 0)
-      return this.closing;
-    if (!this.lifetime.signal.aborted) {
-      const reason = new Error(`${this.options.name} disposed`);
-      this.lifetime.abort(reason);
-      this.generationAbort?.abort(reason);
-    }
-    const iterator = this.iterator;
-    if (iterator === void 0)
-      return Promise.resolve();
-    const closing = closeRemoteStreamIterator(iterator);
-    this.closing = closing;
-    return closing;
-  }
-  /** @inheritdoc */
-  [Symbol.asyncIterator]() {
-    if (this.taken)
-      throw new Error(`${this.options.name} already has a consumer`);
-    this.taken = true;
-    const iterator = this.read();
-    this.iterator = iterator;
-    return iterator;
-  }
-  async *read() {
-    let attempt = 0;
-    let generation = 0;
-    let observedRevision = this.revision;
-    try {
-      while (!isAborted(this.lifetime.signal)) {
-        if (observedRevision !== this.revision) {
-          observedRevision = this.revision;
-          attempt = 0;
-        }
-        const revision = this.revision;
-        const generationAbort = new AbortController();
-        this.generationAbort = generationAbort;
-        const signal = AbortSignal.any([this.lifetime.signal, generationAbort.signal]);
-        const generationId = ++generation;
-        let accepted = false;
-        try {
-          for await (const value of this.options.open(signal)) {
-            if (isAborted(this.lifetime.signal))
-              return;
-            if (revision !== this.revision)
-              break;
-            yield {
-              generation: generationId,
-              value,
-              signal,
-              accept: () => {
-                if (this.generationAbort !== generationAbort || revision !== this.revision)
-                  return;
-                accepted = true;
-                attempt = 0;
-              }
-            };
-          }
-          if (isAborted(this.lifetime.signal))
-            return;
-          if (revision !== this.revision)
-            continue;
-          throw this.options.ended(accepted);
-        } catch (error) {
-          if (isAborted(this.lifetime.signal))
-            return;
-          if (revision !== this.revision)
-            continue;
-          if (!(error instanceof RemoteStreamCarrierError))
-            throw terminalStreamFailure(error);
-          this.options.carrierFailed?.(error);
-          if (revision !== this.revision)
-            continue;
-          attempt++;
-          try {
-            await waitForRemoteStreamRetry(this.connection, error, attempt, signal);
-          } catch (retryError) {
-            if (isAborted(this.lifetime.signal))
-              return;
-            if (revision !== this.revision)
-              continue;
-            throw terminalStreamFailure(retryError);
-          }
-        } finally {
-          this.generationAbort = void 0;
-          if (!generationAbort.signal.aborted) {
-            generationAbort.abort(new Error(`${this.options.name} generation ended`));
-          }
-        }
-      }
-    } finally {
-      if (!this.lifetime.signal.aborted) {
-        this.lifetime.abort(new Error(`${this.options.name} consumer closed`));
-      }
-      this.generationAbort?.abort(this.lifetime.signal.reason);
-      this.generationAbort = void 0;
-    }
-  }
-};
-async function waitForRemoteStreamRetry(connection, error, attempt, signal) {
-  signal.throwIfAborted();
-  if (connection.generation.getSnapshot() !== void 0) {
-    if (attempt === 1)
-      return;
-    throw error;
-  }
-  await new Promise((resolve, reject) => {
-    const subscription = { finished: false };
-    const finish = (failure) => {
-      if (subscription.finished)
-        return;
-      subscription.finished = true;
-      subscription.dispose?.();
-      signal.removeEventListener("abort", aborted);
-      if (failure === void 0)
-        resolve();
-      else
-        reject(failure);
-    };
-    const inspect = () => {
-      if (connection.generation.getSnapshot() !== void 0)
-        finish();
-    };
-    const aborted = () => {
-      finish(new Error("Remote stream retry aborted", { cause: signal.reason }));
-    };
-    const dispose = connection.generation.subscribe(inspect);
-    subscription.dispose = dispose;
-    if (subscription.finished)
-      dispose();
-    signal.addEventListener("abort", aborted, { once: true });
-    if (signal.aborted)
-      aborted();
-    else
-      inspect();
-  });
-}
-function terminalStreamFailure(error) {
-  return remoteErrorOf(error) ?? new RemoteError("gateway/internal", error instanceof Error ? error.message : String(error), {}, { cause: error });
-}
-function isAborted(signal) {
-  return signal.aborted;
-}
-async function closeRemoteStreamIterator(iterator) {
-  try {
-    await iterator.return?.();
-  } catch {
-  }
-}
-
-// node_modules/@deepseek-ai/dsh-api-gateway/lib/types/client/journal-stream.js
-function protocolViolation(message) {
-  return new RemoteError("gateway/internal", message, {});
-}
-var RemoteJournalStream = class {
-  options;
-  stream;
-  initialRequest;
-  resumeCursor;
-  hasResumeCursor = false;
-  generation = 0;
-  firstCursor;
-  lastCursor;
-  started = false;
-  opened = false;
-  disposed = false;
-  done;
-  closing;
-  pendingNext;
-  /**
-   * @param remote - Gateway factory for the reconnecting physical-generation stream.
-   * @param options - cursor algebra and domain publication sinks.
-   */
-  constructor(remote, options) {
-    this.options = options;
-    this.stream = remote.$stream({
-      name: options.name,
-      open: (signal) => this.follow(this.initialRequest, signal),
-      ended: (accepted) => accepted ? new RemoteStreamCarrierError(`${options.name} ended without a terminal result`) : protocolViolation(`${this.hasResumeCursor ? "resumed " : ""}${options.name} ended before its opening cursor`),
-      ...options.carrierFailed === void 0 ? {} : { carrierFailed: options.carrierFailed }
-    });
-  }
-  /** Cancellation lifetime shared by follow and page calls. */
-  get signal() {
-    return this.stream.signal;
-  }
-  /**
-   * Establish follow and publish the opening snapshot carried by its first frame.
-   * @param request - initial tail-page request.
-   * @returns after the first complete window is published.
-   */
-  async open(request) {
-    if (this.started)
-      throw new Error(`${this.options.name} already opened`);
-    this.started = true;
-    this.initialRequest = request;
-    const iterator = this.stream[Symbol.asyncIterator]();
-    try {
-      const first = await this.takeNext(iterator);
-      if (first.done)
-        throw protocolViolation(`${this.options.name} ended before its opening cursor`);
-      this.replaceGeneration(first.value, false);
-      this.opened = true;
-      this.done = this.consume(iterator);
-    } catch (error) {
-      await this.stream.dispose();
-      throw error;
-    }
-  }
-  /**
-   * Read and prepend one older page after a successful open.
-   * @param request - domain page request bound to this stream's address.
-   * @returns after the page is applied or rejected as discontinuous.
-   */
-  async prepend(request) {
-    if (!this.opened || this.disposed)
-      throw new Error(`${this.options.name} is not open`);
-    const page = await this.readPage(request, this.currentCursor(), this.stream.signal);
-    this.stream.signal.throwIfAborted();
-    const entries = this.options.entries(page);
-    this.assertPage(entries);
-    const before = this.firstCursor;
-    const accepted = before === void 0 ? [...entries] : entries.filter((entry) => this.options.compare(this.options.first(entry), before) < 0);
-    const tail = accepted.at(-1);
-    if (tail !== void 0 && before !== void 0 && !this.options.follows(this.options.last(tail), before)) {
-      this.options.publish({ type: "prepend", page, entries: [], hasMore: false });
-      throw protocolViolation(`${this.options.name} history page is discontinuous`);
-    }
-    const first = accepted[0];
-    if (first !== void 0)
-      this.firstCursor = this.options.first(first);
-    this.options.publish({
-      type: "prepend",
-      page,
-      entries: accepted,
-      hasMore: this.options.hasMore(page)
-    });
-  }
-  /** Replace the active physical generation while retaining the published window. */
-  restart() {
-    this.stream.restart();
-  }
-  /**
-   * Permanently stop follow, page requests, and the background consumer.
-   * @returns when no stream work or publication callback can still run.
-   */
-  dispose() {
-    if (this.closing !== void 0)
-      return this.closing;
-    this.disposed = true;
-    const done = this.done;
-    const closing = (async () => {
-      await this.stream.dispose();
-      await done;
-    })();
-    this.closing = closing;
-    return closing;
-  }
-  async consume(iterator) {
-    try {
-      while (true) {
-        const next = await this.takeNext(iterator);
-        if (next.done)
-          return;
-        const item = next.value;
-        if (item.generation !== this.generation) {
-          this.replaceGeneration(item, true);
-          continue;
-        }
-        if (item.value.type === "opened") {
-          throw protocolViolation(`${this.options.name} emitted more than one opening cursor`);
-        }
-        if (item.value.type === "notification") {
-          this.publishNotification(item.value.notification);
-          continue;
-        }
-        await this.acceptEntry(item.value.entry, item, iterator);
-      }
-    } catch (error) {
-      if (!this.disposed)
-        this.options.failed(error);
-    }
-  }
-  replaceGeneration(initial, resumed) {
-    const opening = this.opening(initial, resumed);
-    this.replaceFromOpening(opening.page, opening.cursor);
-  }
-  opening(item, resumed) {
-    if (item.value.type !== "opened") {
-      throw protocolViolation(`${resumed ? "resumed " : ""}${this.options.name} emitted an entry before its opening cursor`);
-    }
-    const cursor = item.value.cursor;
-    if (resumed && this.lastCursor !== void 0 && this.options.compare(cursor, this.lastCursor) < 0) {
-      throw protocolViolation(`${this.options.name} resumed at a cursor behind the last applied entry`);
-    }
-    this.generation = item.generation;
-    item.accept();
-    return { cursor, page: item.value.page };
-  }
-  /** Publish a generation's opening page without issuing a second Remote call. */
-  replaceFromOpening(page, cursor) {
-    this.assertPageThrough(page, cursor);
-    const entries = [...this.options.entries(page)];
-    this.assertPage(entries);
-    const first = entries[0];
-    this.firstCursor = first === void 0 ? void 0 : this.options.first(first);
-    this.lastCursor = cursor;
-    this.setResumeCursor(cursor);
-    this.options.publish({
-      type: "replace",
-      page,
-      entries,
-      hasMore: this.options.hasMore(page)
-    });
-  }
-  async acceptEntry(entry, item, iterator) {
-    const { first, last: cursor } = this.entryRange(entry);
-    const last = this.lastCursor;
-    if (this.options.compare(cursor, last) <= 0)
-      return;
-    if (this.options.compare(first, last) <= 0) {
-      throw protocolViolation(`${this.options.name} emitted a partially overlapping entry`);
-    }
-    if (!this.options.follows(last, first)) {
-      const request = this.repairPageRequest();
-      const superseded = await this.replaceThrough(request, cursor, item.generation, item.signal, iterator, [entry], []);
-      if (superseded !== void 0) {
-        this.replaceGeneration(superseded, true);
-      }
-      return;
-    }
-    if (this.firstCursor === void 0)
-      this.firstCursor = first;
-    this.lastCursor = cursor;
-    this.setResumeCursor(cursor);
-    this.options.publish({ type: "append", entry });
-  }
-  async replaceThrough(request, requiredCursor, generation, signal, iterator, queued, notifications) {
-    let read = await this.readPageWhileFollowing(request, requiredCursor, generation, signal, iterator, queued, notifications);
-    if (read.type === "superseded")
-      return read.item;
-    let page = read.page;
-    this.assertPageThrough(page, requiredCursor);
-    let entries = this.mergeReplacement(page, queued);
-    let target = this.maxCursor(requiredCursor, queued);
-    if (entries === void 0 || this.options.compare(this.tailCursor(entries), target) < 0) {
-      read = await this.readPageWhileFollowing(this.repairPageRequest(), target, generation, signal, iterator, queued, notifications);
-      if (read.type === "superseded")
-        return read.item;
-      page = read.page;
-      this.assertPageThrough(page, target);
-      entries = this.mergeReplacement(page, queued);
-      target = this.maxCursor(requiredCursor, queued);
-    }
-    if (entries === void 0 || this.options.compare(this.tailCursor(entries), target) < 0) {
-      throw protocolViolation(`${this.options.name} page did not reach its opening cursor`);
-    }
-    const first = entries[0];
-    this.firstCursor = first === void 0 ? void 0 : this.options.first(first);
-    this.lastCursor = this.tailCursor(entries);
-    this.setResumeCursor(this.lastCursor);
-    this.options.publish({
-      type: "replace",
-      page,
-      entries,
-      hasMore: this.options.hasMore(page)
-    });
-    for (const notification of notifications) {
-      this.publishNotification(notification);
-    }
-    return void 0;
-  }
-  async readPageWhileFollowing(request, through, generation, signal, iterator, queued, notifications) {
-    const page = this.readPage(request, through, signal).then((value) => ({ type: "page", value }), (error) => ({ type: "page-error", error }));
-    while (true) {
-      const pending = this.nextResult(iterator);
-      const next = pending.then((value) => ({ type: "next", value }), (error) => ({ type: "next-error", error }));
-      const result = await Promise.race([page, next]);
-      if (result.type === "page") {
-        signal.throwIfAborted();
-        return { type: "page", page: result.value };
-      }
-      if (result.type === "page-error") {
-        if (!signal.aborted || this.stream.signal.aborted)
-          throw result.error;
-        return this.awaitReplacementGeneration(generation, iterator, pending);
-      }
-      this.releaseNext();
-      if (result.type === "next-error")
-        throw result.error;
-      if (result.value.done) {
-        signal.throwIfAborted();
-        throw protocolViolation(`${this.options.name} ended while reading its replacement page`);
-      }
-      const item = result.value.value;
-      if (item.generation !== generation)
-        return { type: "superseded", item };
-      if (item.value.type === "opened") {
-        throw protocolViolation(`${this.options.name} emitted more than one opening cursor`);
-      }
-      if (item.value.type === "notification") {
-        notifications.push(item.value.notification);
-        continue;
-      }
-      queued.push(item.value.entry);
-    }
-  }
-  async awaitReplacementGeneration(generation, iterator, initial) {
-    let pending = initial;
-    while (true) {
-      let next;
-      try {
-        next = await pending;
-      } finally {
-        this.releaseNext();
-      }
-      if (next.done) {
-        this.stream.signal.throwIfAborted();
-        throw protocolViolation(`${this.options.name} ended while replacing an aborted page generation`);
-      }
-      const item = next.value;
-      if (item.generation !== generation)
-        return { type: "superseded", item };
-      if (item.value.type === "opened") {
-        throw protocolViolation(`${this.options.name} emitted more than one opening cursor`);
-      }
-      pending = this.nextResult(iterator);
-    }
-  }
-  mergeReplacement(page, queued) {
-    const entries = [...this.options.entries(page)];
-    this.assertPage(entries);
-    for (const entry of queued)
-      this.entryRange(entry);
-    const sorted = [...queued].sort((left, right) => this.options.compare(this.options.first(left), this.options.first(right)));
-    let tail = this.tailCursor(entries);
-    for (const entry of sorted) {
-      const first = this.options.first(entry);
-      const last = this.options.last(entry);
-      if (this.options.compare(last, tail) <= 0)
-        continue;
-      if (this.options.compare(first, tail) <= 0) {
-        throw protocolViolation(`${this.options.name} replacement contains a partially overlapping entry`);
-      }
-      if (!this.options.follows(tail, first))
-        return void 0;
-      entries.push(entry);
-      tail = last;
-    }
-    return entries;
-  }
-  maxCursor(cursor, entries) {
-    let result = cursor;
-    for (const entry of entries) {
-      const candidate = this.options.last(entry);
-      if (this.options.compare(candidate, result) > 0)
-        result = candidate;
-    }
-    return result;
-  }
-  nextResult(iterator) {
-    this.pendingNext ??= iterator.next();
-    return this.pendingNext;
-  }
-  async takeNext(iterator) {
-    const pending = this.nextResult(iterator);
-    try {
-      return await pending;
-    } finally {
-      this.releaseNext();
-    }
-  }
-  releaseNext() {
-    this.pendingNext = void 0;
-  }
-  publishNotification(notification) {
-    this.options.publish({
-      type: "notification",
-      notification
-    });
-  }
-  repairPageRequest() {
-    return this.repairRequest(this.initialRequest);
-  }
-  setResumeCursor(cursor) {
-    this.resumeCursor = cursor;
-    this.hasResumeCursor = true;
-  }
-  currentCursor() {
-    return this.resumeCursor;
-  }
-  tailCursor(entries) {
-    const tail = entries.at(-1);
-    return tail === void 0 ? this.options.emptyCursor : this.options.last(tail);
-  }
-  assertPage(entries) {
-    const iterator = entries[Symbol.iterator]();
-    const first = iterator.next();
-    if (first.done)
-      return;
-    let previousRange = this.entryRange(first.value);
-    for (const entry of iterator) {
-      const range2 = this.entryRange(entry);
-      if (!this.options.follows(previousRange.last, range2.first)) {
-        throw protocolViolation(`${this.options.name} page contains discontinuous entries`);
-      }
-      previousRange = range2;
-    }
-  }
-  entryRange(entry) {
-    const first = this.options.first(entry);
-    const last = this.options.last(entry);
-    if (this.options.compare(first, last) > 0) {
-      throw protocolViolation(`${this.options.name} entry has an inverted cursor range`);
-    }
-    return { first, last };
-  }
-  assertPageThrough(page, through) {
-    const tail = this.tailCursor(this.options.entries(page));
-    if (this.options.compare(tail, through) !== 0) {
-      throw protocolViolation(`${this.options.name} page did not end at its requested cursor`);
-    }
-  }
-};
-
-// node_modules/@deepseek-ai/dsh-api-gateway/lib/types/client/index.js
-function isRemoteFailure(error) {
-  return remoteErrorOf(error) !== void 0;
-}
-
-// node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/sessions/history-records.js
-function historyEntries(records) {
-  return records;
-}
-function historyRecordFirstSeq(record) {
-  return record.event.seq;
-}
-function historyRecordLastSeq(record) {
-  return record.event.seq;
-}
-
 // node_modules/@deepseek-ai/dsh-session/lib/types/known-event-types.js
 var KNOWN_SESSION_EVENT_TYPES = /* @__PURE__ */ new Set([
+  "action-cards/decision",
   "agent-preset/selected",
   "agent/inbox/spliced",
   "approval/asked",
@@ -1335,6 +97,7 @@ var KNOWN_SESSION_EVENT_TYPES = /* @__PURE__ */ new Set([
   "team/member",
   "team/message/delivered",
   "team/message/queued",
+  "team/mode",
   "team/task",
   "todo/write",
   "tool-workflow/agent-end",
@@ -1350,6 +113,7 @@ var KNOWN_SESSION_EVENT_TYPES = /* @__PURE__ */ new Set([
   "user/message",
   "web/deepseek-search-llm-request",
   "working-directory/change",
+  "workspace-root/change",
   "workspace/changes"
 ]);
 
@@ -1364,24 +128,24 @@ var SURFACE_EVENT_TYPES = /* @__PURE__ */ new Set([
 function isSurfaceEligibleType(type) {
   return SURFACE_EVENT_TYPES.has(type);
 }
-function isRecord2(value) {
+function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function validateSessionEventData(event, subject) {
   const data = event.data;
-  if (SURFACE_EVENT_TYPES.has(event.type) && isRecord2(data)) {
+  if (SURFACE_EVENT_TYPES.has(event.type) && isRecord(data)) {
     const message = event.type === "user/message" ? data : data["message"];
-    if (isRecord2(message)) {
+    if (isRecord(message)) {
       if (event.type === "developer/message" !== (message["role"] === "developer")) {
         throw new Error(`${subject} developer/message and developer role must occur together`);
       }
-      if (message["role"] !== "developer" && Array.isArray(message["content"]) && message["content"].some((block) => isRecord2(block) && (block["type"] === "tool-addition" || block["type"] === "tool-removal"))) {
+      if (message["role"] !== "developer" && Array.isArray(message["content"]) && message["content"].some((block) => isRecord(block) && (block["type"] === "tool-addition" || block["type"] === "tool-removal"))) {
         throw new Error(`${subject} tool-change blocks require developer role`);
       }
       if (event.type === "developer/message" && Array.isArray(message["content"])) {
         let hasAdditions = false;
         for (const block of message["content"]) {
-          if (!isRecord2(block) || block["type"] !== "tool-addition" && block["type"] !== "tool-removal")
+          if (!isRecord(block) || block["type"] !== "tool-addition" && block["type"] !== "tool-removal")
             continue;
           if (typeof block["toolName"] !== "string" || block["toolName"].length === 0) {
             throw new Error(`${subject} ${block["type"]} requires a nonempty toolName`);
@@ -1399,10 +163,10 @@ function validateSessionEventData(event, subject) {
     }
   }
   if (event.type === "request/header") {
-    if (!isRecord2(data))
+    if (!isRecord(data))
       throw new Error(`${subject} data must be an object`);
     const header = data["header"];
-    if (!isRecord2(header))
+    if (!isRecord(header))
       throw new Error(`${subject} header must be an object`);
     if (Object.hasOwn(header, "system"))
       throw new Error(`${subject} must omit header.system; use system/message`);
@@ -1410,16 +174,16 @@ function validateSessionEventData(event, subject) {
       throw new Error(`${subject} must omit empty tools`);
     }
     const defaults = header["adapterDefaults"];
-    if (isRecord2(defaults) && Object.keys(defaults).length === 0) {
+    if (isRecord(defaults) && Object.keys(defaults).length === 0) {
       throw new Error(`${subject} must omit empty adapterDefaults`);
     }
   } else if (event.type === "tool/result") {
-    if (!isRecord2(data))
+    if (!isRecord(data))
       throw new Error(`${subject} data must be an object`);
     if (data["error"] === void 0)
       return;
     const message = data["message"];
-    if (!isRecord2(message) || message["isError"] !== true) {
+    if (!isRecord(message) || message["isError"] !== true) {
       throw new Error(`${subject} error requires message.isError === true`);
     }
   }
@@ -1502,497 +266,55 @@ function validateSurfaceMetadata(event) {
   return op;
 }
 
-// node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/session-wire-event.js
-function assertSessionWireEvent(value) {
-  const subject = "session wire event";
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error(`${subject} must be an object`);
+// node_modules/@deepseek-ai/dsh-session/lib/types/types.js
+function SessionSeq(value) {
+  if (!Number.isSafeInteger(value) || value < 0 || Object.is(value, -0)) {
+    throw new TypeError(`SessionSeq must be a non-negative safe integer, got ${String(value)}`);
   }
-  const event = value;
-  for (const key of Object.keys(event)) {
-    switch (key) {
-      case "type":
-      case "seq":
-      case "time":
-      case "data":
-      case "ignorable":
-      case "surfaceOp":
-      case "sourceEventSeqs":
-        break;
-      default:
-        throw new Error(`${subject} has unexpected field ${key}`);
-    }
+  return brandNumber(value);
+}
+function SessionLogOffset(value) {
+  if (!Number.isSafeInteger(value) || value < 0 || Object.is(value, -0)) {
+    throw new TypeError(`SessionLogOffset must be a non-negative safe integer, got ${String(value)}`);
   }
-  const seq = event["seq"];
-  if (typeof event["type"] !== "string" || typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0 || Object.is(seq, -0) || typeof event["time"] !== "number" || !Number.isSafeInteger(event["time"]) || !Object.hasOwn(event, "data") || event["data"] === void 0 || Object.hasOwn(event, "ignorable") && event["ignorable"] !== true) {
-    throw new Error(`${subject} has an invalid envelope`);
-  }
-  const current = event;
-  validateSurfaceMetadata(current);
-  validateSessionEventData(current, subject);
+  return brandNumber(value);
 }
 
-// node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/transport.js
-function toSessionJournalChange(change) {
-  switch (change.type) {
-    case "replace":
-    case "prepend":
-      return { ...change, entries: historyEntries(change.entries) };
-    case "append": {
-      return {
-        type: "append",
-        entry: change.entry
-      };
-    }
-    case "notification":
-      return { type: "assistant-stream", frame: change.notification };
-  }
-}
-var SessionEventStream = class extends RemoteJournalStream {
-  remote;
-  address;
-  /**
-   * @param remote - generated Session namespace and Gateway stream factory.
-   * @param address - durable ordinary-Session or direct-subagent address.
-   * @param options - Session event-window destinations.
-   */
-  constructor(remote, address, options) {
-    super(remote, {
-      name: "session event stream",
-      emptyCursor: -1,
-      entries: (page) => page.records,
-      hasMore: (page) => page.hasMore,
-      first: historyRecordFirstSeq,
-      last: historyRecordLastSeq,
-      compare: (left, right) => left - right,
-      follows: (left, right) => right === left + 1,
-      publish: (change) => {
-        options.publish(toSessionJournalChange(change));
-      },
-      ...options.carrierFailed === void 0 ? {} : { carrierFailed: options.carrierFailed },
-      failed: options.failed
-    });
-    this.remote = remote;
-    this.address = address;
-  }
-  /** @inheritdoc */
-  async *follow(request, signal) {
-    let assistantRevision;
-    for await (const frame of this.remote.session.follow({
-      address: this.address,
-      activate: true,
-      assistantStream: true,
-      ...this.repairRequest(request)
-    }, signal)) {
-      if (frame.type === "snapshot") {
-        for (const record of frame.records)
-          assertSessionWireEvent(record.event);
-        if (frame.assistantStream === void 0) {
-          throw new RemoteError("gateway/internal", "session assistant stream omitted its opted-in opening baseline", {});
-        }
-        assistantRevision = frame.assistantStream.revision;
-        yield {
-          type: "opened",
-          cursor: frame.cursor,
-          page: {
-            records: frame.records,
-            hasMore: frame.hasMore,
-            projections: frame.projections,
-            assistantStream: frame.assistantStream
-          }
-        };
-        continue;
-      }
-      if (frame.type === "assistant-stream") {
-        const expected = (assistantRevision ?? 0) + 1;
-        if (frame.frame.revision !== expected) {
-          throw new RemoteStreamCarrierError(`session assistant stream skipped revision ${String(expected)}`);
-        }
-        assistantRevision = frame.frame.revision;
-        yield { type: "notification", notification: frame.frame };
-        continue;
-      }
-      assertSessionWireEvent(frame.event);
-      yield { type: "entry", entry: frame };
-    }
-  }
-  /** @inheritdoc */
-  async readPage(request, throughSeq, signal) {
-    const result = await this.remote.session.page({ address: this.address, throughSeq, ...request }, signal);
-    if (!result.ok)
-      throw result.error;
-    for (const record of result.value.records)
-      assertSessionWireEvent(record.event);
-    return result.value;
-  }
-  /** @inheritdoc */
-  repairRequest(request) {
-    return {
-      ...request.maxMessages === void 0 ? {} : { maxMessages: request.maxMessages },
-      ...request.turnWindow === void 0 ? {} : { turnWindow: request.turnWindow }
-    };
-  }
-};
-
-// node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/contract/events.js
-var import_dsh_client_store = require("@deepseek-ai/dsh-client-store");
-function leaf(entries) {
-  return { kind: "leaf", entries, length: entries.length };
-}
-function concat(left, right) {
-  return { kind: "concat", left, right, length: left.length + right.length };
-}
-function materialize(node) {
-  if (node.kind === "leaf")
-    return node.entries;
-  const entries = new Array(node.length);
-  const pending = [node];
-  let index = 0;
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (current.kind === "concat") {
-      pending.push(current.right, current.left);
+// node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/sessions/buffered-pages.js
+function tailPageStart(entries, rule) {
+  if (rule === void 0)
+    return 0;
+  let messages = 0;
+  let turns = 0;
+  for (let index = entries.length - 1; index > 0; index--) {
+    const type = entries[index]?.event.type;
+    if (type === "user/message" || type === "assistant/message")
+      messages++;
+    if (type !== "turn/start")
       continue;
-    }
-    for (const entry of current.entries) {
-      entries[index] = entry;
-      index += 1;
-    }
+    turns++;
+    if (messages >= rule.minMessages && turns >= rule.minTurns)
+      return index;
   }
-  return entries;
+  return 0;
 }
-function windowSnapshot(node, hasMore, revision, change) {
-  let entries;
-  return {
-    get entries() {
-      entries ??= materialize(node);
-      return entries;
-    },
-    hasMore,
-    revision,
-    change
-  };
+function isDurableEntry(entry) {
+  return entry.type === "event";
 }
-var MutableSessionEventSource = class {
-  listeners = /* @__PURE__ */ new Set();
-  window = leaf([]);
-  snapshot = windowSnapshot(this.window, false, 0, { kind: "replace", entries: [] });
-  /** @returns the cached event-window snapshot. */
-  getSnapshot() {
-    return this.snapshot;
-  }
-  /**
-   * Subscribe to synchronous window publication.
-   * @param listener - invalidation callback.
-   * @returns unsubscribe function.
-   */
-  subscribe(listener) {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  }
-  /**
-   * Replace the complete contiguous window.
-   * @param entries - complete window.
-   * @param hasMore - whether older history remains.
-   */
-  replace(entries, hasMore) {
-    this.window = leaf(entries);
-    this.publish(hasMore, { kind: "replace", entries });
-  }
-  /**
-   * Prepend one older contiguous page.
-   * @param entries - newly loaded older entries.
-   * @param hasMore - whether still older history remains.
-   */
-  prepend(entries, hasMore) {
-    this.window = concat(leaf(entries), this.window);
-    this.publish(hasMore, { kind: "prepend", entries });
-  }
-  /**
-   * Append one contiguous live entry.
-   * @param entry - live tail entry.
-   */
-  append(entry) {
-    const entries = [entry];
-    this.window = concat(this.window, leaf(entries));
-    this.publish(this.snapshot.hasMore, {
-      kind: "append",
-      entries
-    });
-  }
-  /**
-   * Replace one attempt's transient rows with its committed durable settlement.
-   * @param attemptId - process-local attempt whose live rows are now redundant.
-   * @param entry - durable settlement committed for that attempt.
-   */
-  settleAssistant(attemptId, entry) {
-    const entries = materialize(this.window).filter((candidate) => candidate.type !== "transient" || candidate.event.data.attemptId !== attemptId);
-    if (entry !== void 0) {
-      const index = entries.findIndex((candidate) => candidate.event.seq > entry.event.seq);
-      if (index < 0)
-        entries.push(entry);
-      else
-        entries.splice(index, 0, entry);
-    }
-    this.window = leaf(entries);
-    this.publish(this.snapshot.hasMore, {
-      kind: "settle-assistant",
-      attemptId,
-      ...entry === void 0 ? {} : { entry }
-    });
-  }
-  publish(hasMore, change) {
-    this.snapshot = windowSnapshot(this.window, hasMore, this.snapshot.revision + 1, change);
-    (0, import_dsh_client_store.notifySubscribers)(this.listeners, "[session-controller] event feed");
+
+// node_modules/@deepseek-ai/dsh-typert-protocol/lib/index.js
+var import_cordis = require("@deepseek-ai/cordis");
+
+// node_modules/@deepseek-ai/dsh-error/lib/index.js
+var HarnessError = class extends Error {
+  /** Stable machine-routable failure class (e.g. `RATE_LIMIT`); route on this, never by parsing `message`. */
+  code;
+  constructor(message, code, options) {
+    super(message, options);
+    this.code = code;
+    this.name = new.target.name;
   }
 };
-
-// node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/sessions/notifier.js
-var import_dsh_client_store2 = require("@deepseek-ai/dsh-client-store");
-var Notifier = class {
-  rebuild;
-  listeners = /* @__PURE__ */ new Set();
-  dirty = false;
-  notifyPending = false;
-  scheduled = "none";
-  scheduleGeneration = 0;
-  /** @param rebuild - snapshot rebuild function injected by the owner (writes the owner's snapshotCache). */
-  constructor(rebuild) {
-    this.rebuild = rebuild;
-  }
-  /**
-   * uSES subscription entry.
-   * @param listener - change callback.
-   * @returns the unsubscribe function.
-   */
-  subscribe(listener) {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  }
-  /** Mark the snapshot dirty and notify in a microtask. */
-  markDirty() {
-    this.dirty = true;
-    this.notifyPending = true;
-    if (this.scheduled === "microtask")
-      return;
-    this.schedule("microtask");
-  }
-  /** Mark the snapshot dirty and publish cumulative state at most once per frame. */
-  markFrameDirty() {
-    this.dirty = true;
-    this.notifyPending = true;
-    if (this.scheduled !== "none")
-      return;
-    this.schedule(typeof globalThis.requestAnimationFrame === "function" ? "frame" : "microtask");
-  }
-  /**
-   * Synchronous flush: controlled-input writes must notify in the same tick as
-   * onChange, or React rolls the DOM back to the stale value and the caret jumps to the end.
-   */
-  notifyNow() {
-    this.dirty = true;
-    this.notifyPending = true;
-    this.invalidateSchedule();
-    this.flush();
-  }
-  /**
-   * Pre-getSnapshot check: rebuild synchronously when dirty (read path
-   * before first subscribe / while unobserved). Notification stays pending.
-   */
-  ensureFresh() {
-    if (!this.dirty)
-      return;
-    this.dirty = false;
-    this.rebuild();
-  }
-  schedule(kind) {
-    const generation = ++this.scheduleGeneration;
-    this.scheduled = kind;
-    const publish = () => {
-      if (generation !== this.scheduleGeneration)
-        return;
-      this.scheduled = "none";
-      this.flush();
-    };
-    if (kind === "frame") {
-      globalThis.requestAnimationFrame(publish);
-    } else {
-      queueMicrotask(publish);
-    }
-  }
-  invalidateSchedule() {
-    this.scheduleGeneration++;
-    this.scheduled = "none";
-  }
-  flush() {
-    if (!this.notifyPending)
-      return;
-    if (this.listeners.size === 0)
-      return;
-    this.notifyPending = false;
-    if (this.dirty) {
-      this.dirty = false;
-      this.rebuild();
-    }
-    (0, import_dsh_client_store2.notifySubscribers)(this.listeners, "[session-controller]");
-  }
-};
-
-// node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/sessions/projection-store.js
-var ProjectionValueStore = class {
-  rows = /* @__PURE__ */ new Map();
-  channels = /* @__PURE__ */ new Map();
-  valuesCache;
-  /** Coarse any-key channel (no snapshot cache to rebuild: reads hit rows directly). */
-  anyNotifier = new Notifier(() => {
-  });
-  /**
-   * Key-addressed bare observable face (the useProjection resolution path).
-   * Always defined — absence is an `undefined` snapshot, never a missing
-   * face, so a component may subscribe before the key ever carries a value.
-   * @param key - projection key.
-   * @returns the identity-stable face for this key.
-   */
-  faceOf(key) {
-    return this.channel(key).face;
-  }
-  /**
-   * Current whole value for a key (erased framework read; typed reads go
-   * through `useProjection`'s map lookup).
-   * @param key - projection key.
-   * @returns the value, or undefined while the key is absent.
-   */
-  get(key) {
-    return this.rows.get(key)?.value;
-  }
-  /**
-   * Read the accepted Host watermark without subscribing or copying a value.
-   * @param key - projection key.
-   * @returns the current sequence, or undefined for absent and cached values.
-   */
-  seqOf(key) {
-    const row = this.rows.get(key);
-    return row?.kind === "sequenced" ? row.seq : void 0;
-  }
-  /**
-   * Read every current projection value as one reference-stable snapshot.
-   * @returns The same frozen value map until a row changes.
-   */
-  values() {
-    if (this.valuesCache === void 0) {
-      this.valuesCache = Object.freeze(Object.fromEntries([...this.rows].map(([key, row]) => [key, row.value])));
-    }
-    return this.valuesCache;
-  }
-  /**
-   * Subscribe to any-key changes (microtask-batched) — the manager's list
-   * rebuild channel.
-   * @param listener - change callback.
-   * @returns the unsubscribe function.
-   */
-  subscribeAny(listener) {
-    return this.anyNotifier.subscribe(listener);
-  }
-  /**
-   * Apply one finished value from the Session control stream.
-   * @param key - projection key.
-   * @param value - whole value computed by the host unit.
-   * @param seq - the unit's watermark at emission.
-   */
-  apply(key, value, seq) {
-    const row = this.rows.get(key);
-    if (row?.kind === "sequenced" && seq <= row.seq)
-      return;
-    this.rows.set(key, { kind: "sequenced", value, seq });
-    this.changed(key);
-  }
-  /**
-   * Fill keys from a Host block labeled `cached`: a zero-I/O
-   * view of the persisted checkpoint. A cached value lands only where no
-   * sequenced row exists: a connected Session has already answered for such
-   * a key, and the list's view of the persisted checkpoint cannot be newer
-   * than it.
-   * @param values - whole values by key viewed from the persisted checkpoint.
-   */
-  applyCached(values) {
-    for (const key of Object.keys(values)) {
-      if (this.rows.get(key)?.kind === "sequenced")
-        continue;
-      this.rows.set(key, { kind: "cached", value: values[key] });
-      this.changed(key);
-    }
-  }
-  /**
-   * Seed from a history tail page's projections block. Every cached row is
-   * discarded first, regardless of seq: the block comes from the connected
-   * Session, and a value viewed from the persisted checkpoint never outranks
-   * it. Then every carried key lands under the same seq rule as frames, and a
-   * key the block omits is capability-absent as of the cut — its row clears
-   * unless a newer frame already superseded the cut (a stale baseline can
-   * neither overwrite nor clear newer sequenced values).
-   * @param baseline - the response's projections block.
-   */
-  seed(baseline) {
-    for (const [key, row] of this.rows) {
-      if (row.kind !== "cached")
-        continue;
-      this.rows.delete(key);
-      this.changed(key);
-    }
-    const values = baseline.values;
-    for (const key of Object.keys(values))
-      this.apply(key, values[key], baseline.asOfSeq);
-    for (const [key, row] of this.rows) {
-      if (Object.hasOwn(values, key))
-        continue;
-      if (row.kind === "sequenced" && row.seq > baseline.asOfSeq)
-        continue;
-      this.rows.delete(key);
-      this.changed(key);
-    }
-  }
-  /** Discard one Host generation's values and watermarks while preserving subscribed faces. */
-  clear() {
-    for (const key of this.rows.keys()) {
-      this.rows.delete(key);
-      this.changed(key);
-    }
-  }
-  changed(key) {
-    this.valuesCache = void 0;
-    this.channels.get(key)?.notifier.markDirty();
-    this.anyNotifier.markDirty();
-  }
-  channel(key) {
-    let channel = this.channels.get(key);
-    if (channel === void 0) {
-      const notifier = new Notifier(() => {
-      });
-      channel = {
-        notifier,
-        face: {
-          getSnapshot: () => this.rows.get(key)?.value,
-          subscribe: (listener) => notifier.subscribe(listener)
-        }
-      };
-      this.channels.set(key, channel);
-    }
-    return channel;
-  }
-};
-
-// node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/time-zone.js
-function resolvedClientTimeZone() {
-  const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (typeof timeZone !== "string" || timeZone.length === 0) {
-    throw new Error("browser time zone is unavailable");
-  }
-  return timeZone;
-}
 
 // node_modules/@deepseek-ai/dsh-util-values/lib/index.js
 var SIMPLE_ESCAPES = {
@@ -2625,10 +947,11 @@ function hasIntrinsicConstructor(prototype, name) {
   }
 }
 function isIntrinsicObjectPrototype(value) {
-  return Object.getPrototypeOf(value) === null && hasIntrinsicConstructor(value, "Object");
+  return value === Object.prototype || Object.getPrototypeOf(value) === null && hasIntrinsicConstructor(value, "Object");
 }
 function hasPlainArrayPrototype(value) {
   const prototype = Object.getPrototypeOf(value);
+  if (prototype === Array.prototype) return true;
   if (!Array.isArray(prototype) || !hasIntrinsicConstructor(prototype, "Array")) return false;
   const objectPrototype = Object.getPrototypeOf(prototype);
   return typeof objectPrototype === "object" && objectPrototype !== null && isIntrinsicObjectPrototype(objectPrototype);
@@ -2636,6 +959,10 @@ function hasPlainArrayPrototype(value) {
 function hasPlainObjectPrototype(value) {
   const prototype = Object.getPrototypeOf(value);
   return prototype === null || typeof prototype === "object" && isIntrinsicObjectPrototype(prototype);
+}
+function hasPlainPrototype(value) {
+  if (typeof value !== "object" || value === null) return false;
+  return Array.isArray(value) ? hasPlainArrayPrototype(value) : hasPlainObjectPrototype(value);
 }
 function enumerableStringKeys(value) {
   const keys = Reflect.ownKeys(value);
@@ -2771,6 +1098,1861 @@ function deepFreeze(value) {
   }
   return value;
 }
+
+// node_modules/@deepseek-ai/dsh-typert-protocol/lib/index.js
+var RemoteError = class extends HarnessError {
+  code;
+  details;
+  /** Structural marker: cross-realm/bundle identification never uses instanceof. */
+  isDSHRemoteError = true;
+  /**
+  * @param code - stable failure code declared in {@link RemoteErrorDetailsMap}.
+  * @param message - human diagnostic carried across the wire.
+  * @param details - structured payload typed by the code.
+  * @param options - standard Error options (`cause` survives in-process only).
+  */
+  constructor(code, message, details, options) {
+    super(message, code, options);
+    this.code = code;
+    this.details = details;
+    this.name = "RemoteError";
+  }
+};
+function remoteErrorOf(value) {
+  if (typeof value === "object" && value !== null && value.isDSHRemoteError === true && typeof value.code === "string") return value;
+}
+function isRemoteJsonValue(value) {
+  return visitJsonValue(value, /* @__PURE__ */ new Set());
+}
+function visitJsonValue(value, ancestors) {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value) && !Object.is(value, -0);
+  if (typeof value !== "object") return false;
+  if (ancestors.has(value) || !hasPlainPrototype(value)) return false;
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      if (Reflect.ownKeys(value).length !== value.length + 1) return false;
+      for (let index = 0; index < value.length; index++) if (!Object.hasOwn(value, index) || !visitJsonValue(value[index], ancestors)) return false;
+      return true;
+    }
+    for (const key of Reflect.ownKeys(value)) {
+      if (typeof key !== "string") return false;
+      if (Object.getOwnPropertyDescriptor(value, key)?.enumerable !== true || !visitJsonValue(Reflect.get(value, key), ancestors)) return false;
+    }
+    return true;
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
+// node_modules/@deepseek-ai/dsh-api-gateway/lib/types/client/index.js
+var import_cordis2 = require("@deepseek-ai/cordis");
+
+// node_modules/@deepseek-ai/dsh-api-gateway/lib/types/stream-protocol.js
+var REMOTE_STREAM_MUX_PATH = "/api/remote.mux";
+function projectRemoteEventRejection(reason) {
+  const record = typeof reason === "object" && reason !== null ? reason : void 0;
+  const name = stringProperty(record, "name") ?? "Error";
+  const message = stringProperty(record, "message") ?? String(reason);
+  const code = stringProperty(record, "code");
+  const details = record === void 0 ? void 0 : Reflect.get(record, "details");
+  return {
+    name,
+    message,
+    ...code === void 0 ? {} : { code },
+    ...details === void 0 || !isRemoteJsonValue(details) ? {} : { details }
+  };
+}
+function parseRemoteStreamServerMessage(text) {
+  return parseMessage(text, (value) => {
+    if (value.type === "item" && (exactKeys(value, ["type", "streamId"]) || exactKeys(value, ["type", "streamId", "value"])) && validId(value.streamId)) {
+      return value;
+    }
+    if (value.type === "end" && exactKeys(value, ["type", "streamId"]) && validId(value.streamId)) {
+      return value;
+    }
+    if (value.type === "error" && exactKeys(value, ["type", "streamId", "error"]) && validId(value.streamId) && isRecord2(value.error) && exactKeys(value.error, ["code", "message", "details"]) && typeof value.error.code === "string" && typeof value.error.message === "string" && isRecord2(value.error.details)) {
+      return value;
+    }
+    throw new Error("api gateway: invalid Remote stream server message");
+  });
+}
+function parseMessage(text, validate) {
+  let decoded;
+  try {
+    decoded = JSON.parse(text);
+  } catch (cause) {
+    throw new Error("api gateway: Remote stream message is not JSON", { cause });
+  }
+  if (!isRecord2(decoded))
+    throw new Error("api gateway: Remote stream message must be an object");
+  return validate(decoded);
+}
+function isRecord2(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function exactKeys(value, expected) {
+  const keys = Reflect.ownKeys(value);
+  return keys.length === expected.length && expected.every((key) => Object.hasOwn(value, key));
+}
+function validId(value) {
+  return typeof value === "string" && value.length > 0;
+}
+function stringProperty(value, key) {
+  if (value === void 0)
+    return void 0;
+  const candidate = Reflect.get(value, key);
+  return typeof candidate === "string" ? candidate : void 0;
+}
+
+// node_modules/@deepseek-ai/dsh-deque/lib/index.js
+var MIN_CAPACITY = 16;
+var Deque = class {
+  buffer = new Array(MIN_CAPACITY);
+  head = 0;
+  count = 0;
+  /** Number of entries available to remove. */
+  get size() {
+    return this.count;
+  }
+  /**
+  * Append one entry after the current tail.
+  * @param value - entry to append.
+  */
+  pushBack(value) {
+    this.ensureCapacity();
+    const tail = this.head + this.count;
+    this.buffer[tail < this.buffer.length ? tail : tail - this.buffer.length] = value;
+    this.count += 1;
+  }
+  /**
+  * Insert one entry before the current head.
+  * @param value - entry to prepend.
+  */
+  pushFront(value) {
+    this.ensureCapacity();
+    this.head = this.head === 0 ? this.buffer.length - 1 : this.head - 1;
+    this.buffer[this.head] = value;
+    this.count += 1;
+  }
+  /**
+  * Remove the current head entry and clear its retained reference.
+  * Callers whose element type includes `undefined` use {@link size} to
+  * distinguish an empty deque from an `undefined` entry.
+  * @returns the removed entry, or `undefined` when the deque is empty.
+  */
+  popFront() {
+    if (this.count === 0) return void 0;
+    const value = this.buffer[this.head];
+    this.buffer[this.head] = void 0;
+    this.head += 1;
+    if (this.head === this.buffer.length) this.head = 0;
+    this.count -= 1;
+    this.compact();
+    return value;
+  }
+  /** Drop every entry and release the current backing storage. */
+  clear() {
+    this.buffer = new Array(MIN_CAPACITY);
+    this.head = 0;
+    this.count = 0;
+  }
+  ensureCapacity() {
+    if (this.count < this.buffer.length) return;
+    this.resize(this.buffer.length * 2);
+  }
+  compact() {
+    if (this.count === 0) {
+      this.head = 0;
+      return;
+    }
+    if (this.buffer.length > MIN_CAPACITY && this.count <= this.buffer.length / 4) this.resize(Math.max(MIN_CAPACITY, this.buffer.length / 2));
+  }
+  resize(capacity) {
+    const next = new Array(capacity);
+    let source = this.head;
+    for (let index = 0; index < this.count; index += 1) {
+      next[index] = this.buffer[source];
+      source += 1;
+      if (source === this.buffer.length) source = 0;
+    }
+    this.buffer = next;
+    this.head = 0;
+  }
+};
+
+// node_modules/@deepseek-ai/dsh-api-gateway/lib/types/client/stream-client.js
+var REMOTE_STREAM_CARRIER_CODE = "gateway/carrier-lost";
+var RemoteStreamCarrierError = class extends Error {
+  code = REMOTE_STREAM_CARRIER_CODE;
+  /**
+   * @param message - physical carrier failure description.
+   * @param options - optional causal error.
+   */
+  constructor(message, options) {
+    super(message, options);
+    this.name = "RemoteStreamCarrierError";
+  }
+};
+var RemoteStreamSocketLostError = class extends RemoteStreamCarrierError {
+  lostGeneration;
+  /**
+   * @param message - physical carrier failure description.
+   * @param lostGeneration - Connection generation published when the loss occurred: the lost socket's generation, an older one, or none.
+   * @param options - optional causal error.
+   */
+  constructor(message, lostGeneration, options) {
+    super(message, options);
+    this.lostGeneration = lostGeneration;
+  }
+};
+function isRemoteStreamCarrierFailure(error) {
+  return error instanceof Error && remoteErrorOf(error) === void 0 && "code" in error && error.code === REMOTE_STREAM_CARRIER_CODE;
+}
+var UPLINK_DONE = { value: void 0, done: true };
+var RemoteStreamMuxClient = class {
+  openSocket;
+  waitForReconnect;
+  generation;
+  socket;
+  cancelCandidate;
+  keepAlive;
+  revision = 0;
+  streams = /* @__PURE__ */ new Map();
+  waiters = /* @__PURE__ */ new Set();
+  socketClosures = /* @__PURE__ */ new Set();
+  running = false;
+  disposed = false;
+  failure;
+  /**
+   * @param openSocket - selected authenticated carrier; omission uses the browser socket.
+   * @param waitForReconnect - answering Clients wait for Connection to replace a lost socket; passive Clients fail later opens immediately.
+   * @param generation - current Connection generation, recorded on each socket-loss failure.
+   */
+  constructor(openSocket = () => new WebSocket(remoteStreamUrl()), waitForReconnect = false, generation = () => void 0) {
+    this.openSocket = openSocket;
+    this.waitForReconnect = waitForReconnect;
+    this.generation = generation;
+  }
+  /** Ensure a physical attempt exists, following the current attempt once if needed. */
+  start() {
+    if (this.disposed)
+      return;
+    this.running = true;
+    if (this.socket?.readyState === 1)
+      return;
+    const pending = this.keepAlive;
+    if (pending === void 0)
+      this.maintain();
+    else
+      void pending.then(() => {
+        this.maintain();
+      });
+  }
+  /** Cancel the current socket or retry wait and start a fresh attempt immediately. */
+  reconnect() {
+    if (!this.running || this.disposed)
+      return;
+    const failure = this.socketLost("api gateway: Remote stream reconnect requested");
+    const pending = this.keepAlive;
+    this.revision++;
+    this.failure = void 0;
+    this.cancelCandidate?.(failure);
+    const socket = this.socket;
+    if (socket !== void 0) {
+      this.socket = void 0;
+      this.failAll(failure);
+      socket.close(4e3, "reconnect requested");
+    }
+    if (pending === void 0)
+      this.maintain();
+    else
+      void pending.then(() => {
+        this.maintain();
+      });
+  }
+  /**
+   * Open one logical stream on the persistent physical connection.
+   * After an established socket is lost, answering Clients wait for Connection
+   * to reconnect or for their signal to abort; passive Clients reject immediately.
+   * An initial socket failure rejects both modes.
+   * @param endpoint - Typert Remote stream endpoint.
+   * @param payload - endpoint request encoded on the wire.
+   * @param signal - cancellation for this logical stream.
+   * @param uplink - the Client's items: each is sent as an `item` frame, its end as `end`; its `return()`
+   * runs when the stream finishes, and its failure cancels the stream and fails the downlink.
+   * @returns Host items until completion, cancellation, or failure.
+   */
+  async *open(endpoint, payload, signal, uplink) {
+    signal.throwIfAborted();
+    const streamId = randomUUID();
+    const inbox = new StreamInbox();
+    const stream = { inbox, pump: void 0 };
+    let carrier;
+    let opened = false;
+    let terminal = false;
+    const abort = () => {
+      inbox.fail(signal.reason);
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    try {
+      const socket = await this.waitForSocket(signal);
+      signal.throwIfAborted();
+      carrier = socket;
+      this.streams.set(streamId, stream);
+      this.send(socket, { type: "open", streamId, endpoint, payload });
+      opened = true;
+      if (uplink !== void 0)
+        stream.pump = this.pumpUplink(socket, streamId, uplink, signal, inbox);
+      while (true) {
+        const frame = await inbox.next();
+        signal.throwIfAborted();
+        if (frame.type === "item") {
+          yield frame.value;
+          continue;
+        }
+        terminal = true;
+        if (frame.type === "error") {
+          throw new RemoteError(frame.error.code, frame.error.message, frame.error.details);
+        }
+        return;
+      }
+    } finally {
+      signal.removeEventListener("abort", abort);
+      this.streams.delete(streamId);
+      stream.pump?.stop();
+      if (opened && !terminal && carrier?.readyState === 1) {
+        this.send(carrier, { type: "cancel", streamId });
+      }
+      if (stream.pump !== void 0)
+        await stream.pump.done;
+    }
+  }
+  /**
+   * Send the caller's uplink items on this generation's socket. `stop()`
+   * interrupts a pump blocked on `uplink.next()` and releases the iterator: a
+   * handle's queue closes at once, so `send()` throws from then on, and any
+   * other iterator's `return()` is invoked without being awaited because a
+   * generator blocked in `next()` only completes it once it yields.
+   */
+  pumpUplink(socket, streamId, uplink, signal, inbox) {
+    let stopped;
+    const interruption = { value: void 0, done: true };
+    const uplinkIterator = uplink[Symbol.asyncIterator]();
+    const state = { stopping: false, exhausted: false, released: false };
+    const release = () => {
+      if (state.released || state.exhausted)
+        return;
+      state.released = true;
+      if (uplink instanceof ClientUplinkQueue)
+        uplink.close();
+      void Promise.resolve().then(() => uplinkIterator.return?.()).catch(() => void 0);
+    };
+    const done = (async () => {
+      try {
+        while (true) {
+          const stoppingBeforeRead = state.stopping;
+          if (stoppingBeforeRead)
+            return;
+          stopped = Promise.withResolvers();
+          const next = await Promise.race([uplinkIterator.next(), stopped.promise]);
+          stopped = void 0;
+          if (state.stopping || next === interruption || signal.aborted || this.socket !== socket)
+            return;
+          if (next.done === true) {
+            state.exhausted = true;
+            break;
+          }
+          this.send(socket, { type: "item", streamId, value: next.value });
+        }
+        this.send(socket, { type: "end", streamId });
+      } catch (error) {
+        inbox.fail(error);
+      } finally {
+        stopped = void 0;
+        release();
+      }
+    })();
+    return {
+      done,
+      stop: () => {
+        if (state.stopping)
+          return;
+        state.stopping = true;
+        stopped?.resolve(interruption);
+        release();
+      }
+    };
+  }
+  /**
+   * Permanently stop the carrier, close the physical socket, and fail every
+   * active logical stream.
+   * @returns once the connection attempt and every physical socket have closed.
+   */
+  async close() {
+    if (!this.disposed) {
+      this.disposed = true;
+      this.running = false;
+      const error = new Error("api gateway: Remote stream client disposed");
+      this.failAll(error);
+      for (const waiter of [...this.waiters])
+        waiter.reject(error);
+      this.cancelCandidate?.(error);
+      const socket = this.socket;
+      this.socket = void 0;
+      socket?.close(1e3, "disposed");
+    }
+    await this.keepAlive;
+    await Promise.all(this.socketClosures);
+  }
+  async connect() {
+    const socket = this.openSocket(REMOTE_STREAM_MUX_PATH);
+    const closed = new Promise((resolve) => {
+      socket.addEventListener("close", () => {
+        resolve();
+      }, { once: true });
+    });
+    this.socketClosures.add(closed);
+    void closed.then(() => {
+      this.socketClosures.delete(closed);
+    });
+    const connecting = new Promise((resolve, reject) => {
+      let settled = false;
+      const rejectCandidate = (error) => {
+        settled = true;
+        socket.removeEventListener("open", opened);
+        socket.removeEventListener("message", received);
+        this.cancelCandidate = void 0;
+        if (socket.readyState < 2)
+          socket.close();
+        reject(error);
+      };
+      const opened = () => {
+        settled = true;
+        this.cancelCandidate = void 0;
+        this.socket = socket;
+        for (const waiter of [...this.waiters])
+          waiter.resolve(socket);
+        resolve(socket);
+      };
+      const failed = () => {
+        if (!settled) {
+          rejectCandidate(this.socketLost("api gateway: Remote stream WebSocket failed to open"));
+          return;
+        }
+        const error = this.socketLost("api gateway: Remote stream WebSocket failed");
+        this.lost(socket, error);
+        if (socket.readyState < 2)
+          socket.close();
+      };
+      const closed2 = () => {
+        socket.removeEventListener("open", opened);
+        socket.removeEventListener("error", failed);
+        socket.removeEventListener("message", received);
+        if (!settled) {
+          rejectCandidate(this.socketLost("api gateway: Remote stream WebSocket closed before opening"));
+          return;
+        }
+        this.lost(socket);
+      };
+      const received = (event) => {
+        this.receive(socket, event.data);
+      };
+      this.cancelCandidate = rejectCandidate;
+      socket.addEventListener("open", opened, { once: true });
+      socket.addEventListener("error", failed);
+      socket.addEventListener("message", received);
+      socket.addEventListener("close", closed2, { once: true });
+    });
+    return connecting;
+  }
+  waitForSocket(signal) {
+    signal.throwIfAborted();
+    if (this.socket?.readyState === 1)
+      return Promise.resolve(this.socket);
+    if (this.disposed)
+      return Promise.reject(new Error("api gateway: Remote stream client disposed"));
+    if (!this.running)
+      return Promise.reject(new Error("api gateway: Remote stream client not started"));
+    if (this.failure !== void 0)
+      return Promise.reject(this.failure);
+    return new Promise((resolve, reject) => {
+      const aborted = () => {
+        waiter.reject(signal.reason);
+      };
+      const cleanup = () => {
+        this.waiters.delete(waiter);
+        signal.removeEventListener("abort", aborted);
+      };
+      const waiter = {
+        revision: this.revision,
+        resolve: (socket) => {
+          cleanup();
+          resolve(socket);
+        },
+        reject: (error) => {
+          cleanup();
+          reject(error);
+        }
+      };
+      this.waiters.add(waiter);
+      signal.addEventListener("abort", aborted, { once: true });
+    });
+  }
+  receive(socket, data) {
+    if (socket !== this.socket)
+      return;
+    try {
+      if (typeof data !== "string")
+        throw new Error("api gateway: Remote stream WebSocket requires text messages");
+      const frame = parseRemoteStreamServerMessage(data);
+      const stream = this.streams.get(frame.streamId);
+      if (stream === void 0)
+        return;
+      stream.inbox.push(frame);
+      if (frame.type !== "item")
+        stream.pump?.stop();
+    } catch (error) {
+      const failure = this.socketLost("api gateway: invalid Remote stream frame", { cause: error });
+      this.failAll(failure);
+      this.lost(socket, failure);
+      socket.close(4002, "invalid Remote stream frame");
+    }
+  }
+  socketLost(message, options) {
+    return new RemoteStreamSocketLostError(message, this.generation(), options);
+  }
+  lost(socket, error = this.socketLost("api gateway: Remote stream WebSocket closed")) {
+    if (this.socket !== socket)
+      return;
+    this.socket = void 0;
+    if (!this.waitForReconnect)
+      this.failure = error;
+    this.failAll(error);
+    if (!this.waitForReconnect) {
+      for (const waiter of [...this.waiters])
+        waiter.reject(error);
+    }
+  }
+  maintain() {
+    if (!this.running || this.disposed)
+      return;
+    if (this.socket?.readyState === 1 || this.keepAlive !== void 0)
+      return;
+    const revision = this.revision;
+    this.failure = void 0;
+    const task = this.connect().then(() => void 0, (error) => {
+      if (!this.running)
+        return;
+      const failure = isRemoteStreamCarrierFailure(error) ? error : this.socketLost("api gateway: Remote stream WebSocket failed to open", { cause: error });
+      if (this.revision === revision)
+        this.failure = failure;
+      for (const waiter of [...this.waiters]) {
+        if (waiter.revision <= revision)
+          waiter.reject(failure);
+      }
+    });
+    this.keepAlive = task;
+    void task.then(() => {
+      this.keepAlive = void 0;
+    });
+  }
+  failAll(error) {
+    for (const stream of this.streams.values()) {
+      stream.inbox.fail(error);
+      stream.pump?.stop();
+    }
+  }
+  send(socket, message) {
+    socket.send(JSON.stringify(message));
+  }
+};
+var StreamInbox = class {
+  frames = new Deque();
+  wake;
+  failure;
+  push(frame) {
+    if (this.failure !== void 0)
+      return;
+    this.frames.pushBack(frame);
+    this.wake?.();
+    this.wake = void 0;
+  }
+  fail(error) {
+    if (this.failure !== void 0)
+      return;
+    this.failure = error instanceof Error ? error : new Error(String(error), { cause: error });
+    this.frames.clear();
+    this.wake?.();
+    this.wake = void 0;
+  }
+  async next() {
+    while (this.frames.size === 0) {
+      if (this.failure !== void 0)
+        throw this.failure;
+      await new Promise((resolve) => {
+        this.wake = resolve;
+      });
+    }
+    return this.frames.popFront();
+  }
+};
+var ClientUplinkQueue = class {
+  endpoint;
+  items = new Deque();
+  ended = false;
+  closed = false;
+  wake;
+  /** @param endpoint - canonical Remote endpoint named by failures. */
+  constructor(endpoint) {
+    this.endpoint = endpoint;
+  }
+  /**
+   * Queue one item for the carrier.
+   * @param item - item the Host validates against the method's uplink codec.
+   * @throws {Error} after `end()` or once the stream has terminated.
+   */
+  push(item) {
+    if (this.closed)
+      throw new Error(`client api: ${this.endpoint} stream has terminated`);
+    if (this.ended)
+      throw new Error(`client api: ${this.endpoint} uplink was ended`);
+    this.items.pushBack(item);
+    this.signal();
+  }
+  /** Half-close: the carrier reads the queued items, then `end`. Idempotent; ignored after termination. */
+  end() {
+    if (this.ended || this.closed)
+      return;
+    this.ended = true;
+    this.signal();
+  }
+  /** The carrier stopped reading: the logical stream terminated or was disposed. Idempotent. */
+  close() {
+    if (this.closed)
+      return;
+    this.closed = true;
+    this.items.clear();
+    this.signal();
+  }
+  [Symbol.asyncIterator]() {
+    return this;
+  }
+  /**
+   * Take the next queued item, waiting for one; ends after `end()` or `close()`.
+   * @returns the next item, or the end of the uplink.
+   * @throws {Error} when a read is already pending.
+   */
+  async next() {
+    while (true) {
+      if (this.closed)
+        return UPLINK_DONE;
+      if (this.items.size > 0)
+        return { value: this.items.popFront(), done: false };
+      if (this.ended)
+        return UPLINK_DONE;
+      if (this.wake !== void 0)
+        throw new Error(`client api: ${this.endpoint} uplink has one pending read`);
+      await new Promise((resolve) => {
+        this.wake = resolve;
+      });
+    }
+  }
+  /**
+   * The carrier is done with the uplink: close it.
+   * @returns the end of the uplink.
+   */
+  return() {
+    this.close();
+    return Promise.resolve(UPLINK_DONE);
+  }
+  signal() {
+    const wake = this.wake;
+    this.wake = void 0;
+    wake?.();
+  }
+};
+function remoteStreamUrl() {
+  const globals = globalThis;
+  const url = new URL(REMOTE_STREAM_MUX_PATH.slice(1), globals.__DSH_TRANSPORT__?.streamBaseUrl ?? document.baseURI);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  return url.href;
+}
+
+// node_modules/@deepseek-ai/dsh-api-gateway/lib/types/client/remote-stream.js
+var RemoteStream = class {
+  connection;
+  options;
+  lifetime = new AbortController();
+  generationAbort;
+  iterator;
+  closing;
+  revision = 0;
+  taken = false;
+  /**
+   * @param connection - observable Host generation source used to pace retries.
+   * @param options - domain stream opener, end classification, and diagnostics.
+   */
+  constructor(connection, options) {
+    this.connection = connection;
+    this.options = options;
+  }
+  /** Cancellation lifetime shared by the stream and sibling page requests. */
+  get signal() {
+    return this.lifetime.signal;
+  }
+  /** Interrupt the current generation and immediately request a replacement. */
+  restart() {
+    if (this.lifetime.signal.aborted)
+      return;
+    this.revision++;
+    this.generationAbort?.abort(new Error(`${this.options.name} generation restarted`));
+  }
+  /**
+   * Permanently stop this stream and wait for its iterator to close.
+   * @returns when the active generation and consumer iterator are quiescent.
+   */
+  dispose() {
+    if (this.closing !== void 0)
+      return this.closing;
+    if (!this.lifetime.signal.aborted) {
+      const reason = new Error(`${this.options.name} disposed`);
+      this.lifetime.abort(reason);
+      this.generationAbort?.abort(reason);
+    }
+    const iterator = this.iterator;
+    if (iterator === void 0)
+      return Promise.resolve();
+    const closing = closeRemoteStreamIterator(iterator);
+    this.closing = closing;
+    return closing;
+  }
+  /** @inheritdoc */
+  [Symbol.asyncIterator]() {
+    if (this.taken)
+      throw new Error(`${this.options.name} already has a consumer`);
+    this.taken = true;
+    const iterator = this.read();
+    this.iterator = iterator;
+    return iterator;
+  }
+  async *read() {
+    let attempt = 0;
+    let generation = 0;
+    let observedRevision = this.revision;
+    try {
+      while (!isAborted(this.lifetime.signal)) {
+        if (observedRevision !== this.revision) {
+          observedRevision = this.revision;
+          attempt = 0;
+        }
+        const revision = this.revision;
+        const generationAbort = new AbortController();
+        this.generationAbort = generationAbort;
+        const signal = AbortSignal.any([this.lifetime.signal, generationAbort.signal]);
+        const generationId = ++generation;
+        let accepted = false;
+        try {
+          for await (const value of this.options.open(signal)) {
+            if (isAborted(this.lifetime.signal))
+              return;
+            if (revision !== this.revision)
+              break;
+            yield {
+              generation: generationId,
+              value,
+              signal,
+              accept: () => {
+                if (this.generationAbort !== generationAbort || revision !== this.revision)
+                  return;
+                accepted = true;
+                attempt = 0;
+              }
+            };
+          }
+          if (isAborted(this.lifetime.signal))
+            return;
+          if (revision !== this.revision)
+            continue;
+          throw this.options.ended(accepted);
+        } catch (error) {
+          if (isAborted(this.lifetime.signal))
+            return;
+          if (revision !== this.revision)
+            continue;
+          if (!isRemoteStreamCarrierFailure(error))
+            throw terminalStreamFailure(error);
+          this.options.carrierFailed?.(error);
+          if (revision !== this.revision)
+            continue;
+          if (!(error instanceof RemoteStreamSocketLostError))
+            attempt++;
+          generationAbort.abort(new Error(`${this.options.name} generation ended`));
+          const retryAbort = new AbortController();
+          this.generationAbort = retryAbort;
+          try {
+            await waitForRemoteStreamRetry(this.connection, error, attempt, AbortSignal.any([this.lifetime.signal, retryAbort.signal]));
+          } catch (retryError) {
+            if (isAborted(this.lifetime.signal))
+              return;
+            if (revision !== this.revision)
+              continue;
+            throw terminalStreamFailure(retryError);
+          }
+        } finally {
+          this.generationAbort = void 0;
+          if (!generationAbort.signal.aborted) {
+            generationAbort.abort(new Error(`${this.options.name} generation ended`));
+          }
+        }
+      }
+    } finally {
+      if (!this.lifetime.signal.aborted) {
+        this.lifetime.abort(new Error(`${this.options.name} consumer closed`));
+      }
+      this.generationAbort?.abort(this.lifetime.signal.reason);
+      this.generationAbort = void 0;
+    }
+  }
+};
+async function waitForRemoteStreamRetry(connection, error, attempt, signal) {
+  signal.throwIfAborted();
+  const socketLoss = error instanceof RemoteStreamSocketLostError;
+  const stale = socketLoss ? error.lostGeneration : void 0;
+  const current = connection.generation.getSnapshot();
+  if (current !== void 0 && current !== stale) {
+    if (socketLoss || attempt === 1)
+      return;
+    throw error;
+  }
+  await new Promise((resolve, reject) => {
+    const subscription = { finished: false };
+    const finish = (failure) => {
+      if (subscription.finished)
+        return;
+      subscription.finished = true;
+      subscription.dispose?.();
+      signal.removeEventListener("abort", aborted);
+      if (failure === void 0)
+        resolve();
+      else
+        reject(failure);
+    };
+    const inspect = () => {
+      const generation = connection.generation.getSnapshot();
+      if (generation !== void 0 && generation !== stale)
+        finish();
+    };
+    const aborted = () => {
+      finish(new Error("Remote stream retry aborted", { cause: signal.reason }));
+    };
+    const dispose = connection.generation.subscribe(inspect);
+    subscription.dispose = dispose;
+    if (subscription.finished)
+      dispose();
+    signal.addEventListener("abort", aborted, { once: true });
+    if (signal.aborted)
+      aborted();
+    else
+      inspect();
+  });
+}
+function terminalStreamFailure(error) {
+  return remoteErrorOf(error) ?? new RemoteError("gateway/internal", error instanceof Error ? error.message : String(error), {}, { cause: error });
+}
+function isAborted(signal) {
+  return signal.aborted;
+}
+async function closeRemoteStreamIterator(iterator) {
+  try {
+    await iterator.return?.();
+  } catch (_iteratorReturnFailed) {
+  }
+}
+
+// node_modules/@deepseek-ai/dsh-api-gateway/lib/types/client/journal-stream.js
+function protocolViolation(message) {
+  return new RemoteError("gateway/internal", message, {});
+}
+var RemoteJournalStream = class {
+  options;
+  stream;
+  initialRequest;
+  resumeCursor;
+  hasResumeCursor = false;
+  generation = 0;
+  firstCursor;
+  lastCursor;
+  started = false;
+  opened = false;
+  disposed = false;
+  done;
+  closing;
+  pendingNext;
+  /**
+   * @param remote - Gateway factory for the reconnecting physical-generation stream.
+   * @param options - cursor algebra and domain publication sinks.
+   */
+  constructor(remote, options) {
+    this.options = options;
+    this.stream = remote.$stream({
+      name: options.name,
+      open: (signal) => this.follow(this.initialRequest, signal),
+      ended: (accepted) => accepted ? new RemoteStreamCarrierError(`${options.name} ended without a terminal result`) : protocolViolation(`${this.hasResumeCursor ? "resumed " : ""}${options.name} ended before its opening cursor`),
+      ...options.carrierFailed === void 0 ? {} : { carrierFailed: options.carrierFailed }
+    });
+  }
+  /** Cancellation lifetime shared by follow and page calls. */
+  get signal() {
+    return this.stream.signal;
+  }
+  /**
+   * Establish follow and publish the opening snapshot carried by its first frame.
+   * @param request - initial tail-page request.
+   * @returns after the first complete window is published.
+   */
+  async open(request) {
+    if (this.started)
+      throw new Error(`${this.options.name} already opened`);
+    this.started = true;
+    this.initialRequest = request;
+    const iterator = this.stream[Symbol.asyncIterator]();
+    try {
+      const first = await this.takeNext(iterator);
+      if (first.done)
+        throw protocolViolation(`${this.options.name} ended before its opening cursor`);
+      this.replaceGeneration(first.value, false);
+      this.opened = true;
+      this.done = this.consume(iterator);
+    } catch (error) {
+      await this.stream.dispose();
+      throw error;
+    }
+  }
+  /**
+   * Read and prepend one older page after a successful open.
+   * @param request - domain page request bound to this stream's address.
+   * @returns after the page is applied or rejected as discontinuous.
+   */
+  async prepend(request) {
+    if (!this.opened || this.disposed)
+      throw new Error(`${this.options.name} is not open`);
+    const page = await this.readPage(request, this.currentCursor(), this.stream.signal);
+    this.stream.signal.throwIfAborted();
+    const entries = this.options.entries(page);
+    this.assertPage(entries);
+    const before = this.firstCursor;
+    const accepted = before === void 0 ? [...entries] : entries.filter((entry) => this.options.compare(this.options.first(entry), before) < 0);
+    const tail = accepted.at(-1);
+    if (tail !== void 0 && before !== void 0 && !this.options.follows(this.options.last(tail), before)) {
+      this.options.publish({ type: "prepend", page, entries: [], hasMore: false });
+      throw protocolViolation(`${this.options.name} history page is discontinuous`);
+    }
+    const first = accepted[0];
+    if (first !== void 0)
+      this.firstCursor = this.options.first(first);
+    this.options.publish({
+      type: "prepend",
+      page,
+      entries: accepted,
+      hasMore: this.options.hasMore(page)
+    });
+  }
+  /**
+   * Record that the domain no longer publishes entries before `cursor`, so a later page may return them again.
+   * @param cursor - first cursor of an entry the open, published window still holds.
+   */
+  releaseBefore(cursor) {
+    this.firstCursor = cursor;
+  }
+  /** Replace the active physical generation while retaining the published window. */
+  restart() {
+    this.stream.restart();
+  }
+  /**
+   * Permanently stop follow, page requests, and the background consumer.
+   * @returns when no stream work or publication callback can still run.
+   */
+  dispose() {
+    if (this.closing !== void 0)
+      return this.closing;
+    this.disposed = true;
+    const done = this.done;
+    const closing = (async () => {
+      await this.stream.dispose();
+      await done;
+    })();
+    this.closing = closing;
+    return closing;
+  }
+  async consume(iterator) {
+    try {
+      while (true) {
+        const next = await this.takeNext(iterator);
+        if (next.done)
+          return;
+        const item = next.value;
+        if (item.generation !== this.generation) {
+          this.replaceGeneration(item, true);
+          continue;
+        }
+        if (item.value.type === "opened") {
+          throw protocolViolation(`${this.options.name} emitted more than one opening cursor`);
+        }
+        if (item.value.type === "notification") {
+          this.publishNotification(item.value.notification);
+          continue;
+        }
+        await this.acceptEntry(item.value.entry, item, iterator);
+      }
+    } catch (error) {
+      if (!this.disposed)
+        this.options.failed(error);
+    }
+  }
+  replaceGeneration(initial, resumed) {
+    const opening = this.opening(initial, resumed);
+    this.replaceFromOpening(opening.page, opening.cursor);
+  }
+  opening(item, resumed) {
+    if (item.value.type !== "opened") {
+      throw protocolViolation(`${resumed ? "resumed " : ""}${this.options.name} emitted an entry before its opening cursor`);
+    }
+    const cursor = item.value.cursor;
+    if (resumed && this.lastCursor !== void 0 && this.options.compare(cursor, this.lastCursor) < 0) {
+      throw protocolViolation(`${this.options.name} resumed at a cursor behind the last applied entry`);
+    }
+    this.generation = item.generation;
+    item.accept();
+    return { cursor, page: item.value.page };
+  }
+  /** Publish a generation's opening page without issuing a second Remote call. */
+  replaceFromOpening(page, cursor) {
+    this.assertPageThrough(page, cursor);
+    const entries = [...this.options.entries(page)];
+    this.assertPage(entries);
+    const first = entries[0];
+    this.firstCursor = first === void 0 ? void 0 : this.options.first(first);
+    this.lastCursor = cursor;
+    this.setResumeCursor(cursor);
+    this.options.publish({
+      type: "replace",
+      page,
+      entries,
+      hasMore: this.options.hasMore(page)
+    });
+  }
+  async acceptEntry(entry, item, iterator) {
+    const { first, last: cursor } = this.entryRange(entry);
+    const last = this.lastCursor;
+    if (this.options.compare(cursor, last) <= 0)
+      return;
+    if (this.options.compare(first, last) <= 0) {
+      throw protocolViolation(`${this.options.name} emitted a partially overlapping entry`);
+    }
+    if (!this.options.follows(last, first)) {
+      const request = this.repairPageRequest();
+      const superseded = await this.replaceThrough(request, cursor, item.generation, item.signal, iterator, [entry], []);
+      if (superseded !== void 0) {
+        this.replaceGeneration(superseded, true);
+      }
+      return;
+    }
+    if (this.firstCursor === void 0)
+      this.firstCursor = first;
+    this.lastCursor = cursor;
+    this.setResumeCursor(cursor);
+    this.options.publish({ type: "append", entry });
+  }
+  async replaceThrough(request, requiredCursor, generation, signal, iterator, queued, notifications) {
+    let read = await this.readPageWhileFollowing(request, requiredCursor, generation, signal, iterator, queued, notifications);
+    if (read.type === "superseded")
+      return read.item;
+    let page = read.page;
+    this.assertPageThrough(page, requiredCursor);
+    let entries = this.mergeReplacement(page, queued);
+    let target = this.maxCursor(requiredCursor, queued);
+    if (entries === void 0 || this.options.compare(this.tailCursor(entries), target) < 0) {
+      read = await this.readPageWhileFollowing(this.repairPageRequest(), target, generation, signal, iterator, queued, notifications);
+      if (read.type === "superseded")
+        return read.item;
+      page = read.page;
+      this.assertPageThrough(page, target);
+      entries = this.mergeReplacement(page, queued);
+      target = this.maxCursor(requiredCursor, queued);
+    }
+    if (entries === void 0 || this.options.compare(this.tailCursor(entries), target) < 0) {
+      throw protocolViolation(`${this.options.name} page did not reach its opening cursor`);
+    }
+    const first = entries[0];
+    this.firstCursor = first === void 0 ? void 0 : this.options.first(first);
+    this.lastCursor = this.tailCursor(entries);
+    this.setResumeCursor(this.lastCursor);
+    this.options.publish({
+      type: "replace",
+      page,
+      entries,
+      hasMore: this.options.hasMore(page)
+    });
+    for (const notification of notifications) {
+      this.publishNotification(notification);
+    }
+    return void 0;
+  }
+  async readPageWhileFollowing(request, through, generation, signal, iterator, queued, notifications) {
+    const page = this.readPage(request, through, signal).then((value) => ({ type: "page", value }), (error) => ({ type: "page-error", error }));
+    while (true) {
+      const pending = this.nextResult(iterator);
+      const next = pending.then((value) => ({ type: "next", value }), (error) => ({ type: "next-error", error }));
+      const result = await Promise.race([page, next]);
+      if (result.type === "page") {
+        signal.throwIfAborted();
+        return { type: "page", page: result.value };
+      }
+      if (result.type === "page-error") {
+        if (!signal.aborted || this.stream.signal.aborted)
+          throw result.error;
+        return this.awaitReplacementGeneration(generation, iterator, pending);
+      }
+      this.releaseNext();
+      if (result.type === "next-error")
+        throw result.error;
+      if (result.value.done) {
+        signal.throwIfAborted();
+        throw protocolViolation(`${this.options.name} ended while reading its replacement page`);
+      }
+      const item = result.value.value;
+      if (item.generation !== generation)
+        return { type: "superseded", item };
+      if (item.value.type === "opened") {
+        throw protocolViolation(`${this.options.name} emitted more than one opening cursor`);
+      }
+      if (item.value.type === "notification") {
+        notifications.push(item.value.notification);
+        continue;
+      }
+      queued.push(item.value.entry);
+    }
+  }
+  async awaitReplacementGeneration(generation, iterator, initial) {
+    let pending = initial;
+    while (true) {
+      let next;
+      try {
+        next = await pending;
+      } finally {
+        this.releaseNext();
+      }
+      if (next.done) {
+        this.stream.signal.throwIfAborted();
+        throw protocolViolation(`${this.options.name} ended while replacing an aborted page generation`);
+      }
+      const item = next.value;
+      if (item.generation !== generation)
+        return { type: "superseded", item };
+      if (item.value.type === "opened") {
+        throw protocolViolation(`${this.options.name} emitted more than one opening cursor`);
+      }
+      pending = this.nextResult(iterator);
+    }
+  }
+  mergeReplacement(page, queued) {
+    const entries = [...this.options.entries(page)];
+    this.assertPage(entries);
+    for (const entry of queued)
+      this.entryRange(entry);
+    const sorted = [...queued].sort((left, right) => this.options.compare(this.options.first(left), this.options.first(right)));
+    let tail = this.tailCursor(entries);
+    for (const entry of sorted) {
+      const first = this.options.first(entry);
+      const last = this.options.last(entry);
+      if (this.options.compare(last, tail) <= 0)
+        continue;
+      if (this.options.compare(first, tail) <= 0) {
+        throw protocolViolation(`${this.options.name} replacement contains a partially overlapping entry`);
+      }
+      if (!this.options.follows(tail, first))
+        return void 0;
+      entries.push(entry);
+      tail = last;
+    }
+    return entries;
+  }
+  maxCursor(cursor, entries) {
+    let result = cursor;
+    for (const entry of entries) {
+      const candidate = this.options.last(entry);
+      if (this.options.compare(candidate, result) > 0)
+        result = candidate;
+    }
+    return result;
+  }
+  nextResult(iterator) {
+    this.pendingNext ??= iterator.next();
+    return this.pendingNext;
+  }
+  async takeNext(iterator) {
+    const pending = this.nextResult(iterator);
+    try {
+      return await pending;
+    } finally {
+      this.releaseNext();
+    }
+  }
+  releaseNext() {
+    this.pendingNext = void 0;
+  }
+  publishNotification(notification) {
+    this.options.publish({
+      type: "notification",
+      notification
+    });
+  }
+  repairPageRequest() {
+    return this.repairRequest(this.initialRequest);
+  }
+  setResumeCursor(cursor) {
+    this.resumeCursor = cursor;
+    this.hasResumeCursor = true;
+  }
+  currentCursor() {
+    return this.resumeCursor;
+  }
+  tailCursor(entries) {
+    const tail = entries.at(-1);
+    return tail === void 0 ? this.options.emptyCursor : this.options.last(tail);
+  }
+  assertPage(entries) {
+    const iterator = entries[Symbol.iterator]();
+    const first = iterator.next();
+    if (first.done)
+      return;
+    let previousRange = this.entryRange(first.value);
+    for (const entry of iterator) {
+      const range2 = this.entryRange(entry);
+      if (!this.options.follows(previousRange.last, range2.first)) {
+        throw protocolViolation(`${this.options.name} page contains discontinuous entries`);
+      }
+      previousRange = range2;
+    }
+  }
+  entryRange(entry) {
+    const first = this.options.first(entry);
+    const last = this.options.last(entry);
+    if (this.options.compare(first, last) > 0) {
+      throw protocolViolation(`${this.options.name} entry has an inverted cursor range`);
+    }
+    return { first, last };
+  }
+  assertPageThrough(page, through) {
+    const tail = this.tailCursor(this.options.entries(page));
+    if (this.options.compare(tail, through) !== 0) {
+      throw protocolViolation(`${this.options.name} page did not end at its requested cursor`);
+    }
+  }
+};
+
+// node_modules/@deepseek-ai/dsh-api-gateway/lib/types/client/index.js
+function isRemoteFailure(error) {
+  return remoteErrorOf(error) !== void 0;
+}
+
+// node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/sessions/history-records.js
+function historyEntries(records) {
+  const aligned = records;
+  return aligned;
+}
+function historyRecords(entries) {
+  const aligned = entries;
+  return aligned;
+}
+function historyRecordFirstSeq(record) {
+  return record.event.seq;
+}
+function historyRecordLastSeq(record) {
+  return record.event.seq;
+}
+
+// node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/session-wire-event.js
+function assertSessionWireEvent(value) {
+  const subject = "session wire event";
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`${subject} must be an object`);
+  }
+  const event = value;
+  for (const key of Object.keys(event)) {
+    switch (key) {
+      case "type":
+      case "seq":
+      case "time":
+      case "data":
+      case "ignorable":
+      case "surfaceOp":
+      case "sourceEventSeqs":
+        break;
+      default:
+        throw new Error(`${subject} has unexpected field ${key}`);
+    }
+  }
+  const seq = event["seq"];
+  if (typeof event["type"] !== "string" || typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0 || Object.is(seq, -0) || typeof event["time"] !== "number" || !Number.isSafeInteger(event["time"]) || !Object.hasOwn(event, "data") || event["data"] === void 0 || Object.hasOwn(event, "ignorable") && event["ignorable"] !== true) {
+    throw new Error(`${subject} has an invalid envelope`);
+  }
+  const current = event;
+  validateSurfaceMetadata(current);
+  validateSessionEventData(current, subject);
+}
+
+// node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/transport.js
+function toSessionJournalChange(change) {
+  switch (change.type) {
+    case "replace":
+    case "prepend":
+      return { ...change, entries: historyEntries(change.entries) };
+    case "append": {
+      return {
+        type: "append",
+        entry: change.entry
+      };
+    }
+    case "notification":
+      return { type: "assistant-stream", frame: change.notification };
+  }
+}
+var SessionEventStream = class extends RemoteJournalStream {
+  remote;
+  address;
+  /**
+   * @param remote - generated Session namespace and Gateway stream factory.
+   * @param address - durable ordinary-Session or direct-subagent address.
+   * @param options - Session event-window destinations.
+   */
+  constructor(remote, address, options) {
+    const buffered = { records: [], hostHasMore: false };
+    super(remote, {
+      name: "session event stream",
+      emptyCursor: -1,
+      entries: (page) => page.records,
+      hasMore: (page) => page.hasMore,
+      first: historyRecordFirstSeq,
+      last: historyRecordLastSeq,
+      compare: (left, right) => left - right,
+      follows: (left, right) => right === left + 1,
+      publish: (change) => {
+        if (change.type === "replace")
+          buffered.records = [];
+        options.publish(toSessionJournalChange(change));
+      },
+      ...options.carrierFailed === void 0 ? {} : { carrierFailed: options.carrierFailed },
+      failed: options.failed
+    });
+    this.remote = remote;
+    this.address = address;
+    this.buffered = buffered;
+  }
+  buffered;
+  /**
+   * Release the start of the published window into memory; later pages before the window return it without a
+   * request.
+   * @param entries - durable entries at the window's start, oldest first, that the window no longer shows.
+   * @param firstSeq - seq of the first entry the window still shows.
+   * @param hostHasMore - whether the Host has history before `entries`; ignored while older entries are buffered.
+   */
+  bufferOlder(entries, firstSeq, hostHasMore) {
+    if (this.buffered.records.length === 0)
+      this.buffered.hostHasMore = hostHasMore;
+    this.buffered.records = [...this.buffered.records, ...historyRecords(entries)];
+    this.releaseBefore(firstSeq);
+  }
+  /** @inheritdoc */
+  async *follow(request, signal) {
+    let assistantRevision;
+    for await (const frame of this.remote.session.follow({
+      address: this.address,
+      activate: true,
+      assistantStream: true,
+      ...this.repairRequest(request)
+    }, signal)) {
+      if (frame.type === "snapshot") {
+        for (const record of frame.records)
+          assertSessionWireEvent(record.event);
+        if (frame.assistantStream === void 0) {
+          throw new RemoteError("gateway/internal", "session assistant stream omitted its opted-in opening baseline", {});
+        }
+        assistantRevision = frame.assistantStream.revision;
+        yield {
+          type: "opened",
+          cursor: frame.cursor,
+          page: {
+            records: frame.records,
+            hasMore: frame.hasMore,
+            projections: frame.projections,
+            assistantStream: frame.assistantStream
+          }
+        };
+        continue;
+      }
+      if (frame.type === "assistant-stream") {
+        const expected = (assistantRevision ?? 0) + 1;
+        if (frame.frame.revision !== expected) {
+          throw new RemoteStreamCarrierError(`session assistant stream skipped revision ${String(expected)}`);
+        }
+        assistantRevision = frame.frame.revision;
+        yield { type: "notification", notification: frame.frame };
+        continue;
+      }
+      assertSessionWireEvent(frame.event);
+      yield { type: "entry", entry: frame };
+    }
+  }
+  /** @inheritdoc */
+  async readPage(request, throughSeq, signal) {
+    const buffered = this.buffered.records;
+    if (request.beforeSeq !== void 0 && buffered.length > 0) {
+      const start = tailPageStart(buffered, request.turnWindow);
+      this.buffered.records = buffered.slice(0, start);
+      return { records: buffered.slice(start), hasMore: start > 0 || this.buffered.hostHasMore };
+    }
+    const result = await this.remote.session.page({ address: this.address, throughSeq, ...request }, signal);
+    if (!result.ok)
+      throw result.error;
+    for (const record of result.value.records)
+      assertSessionWireEvent(record.event);
+    return result.value;
+  }
+  /** @inheritdoc */
+  repairRequest(request) {
+    return {
+      ...request.maxMessages === void 0 ? {} : { maxMessages: request.maxMessages },
+      ...request.turnWindow === void 0 ? {} : { turnWindow: request.turnWindow }
+    };
+  }
+};
+
+// node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/contract/events.js
+var import_dsh_client_store = require("@deepseek-ai/dsh-client-store");
+function leaf(entries) {
+  return { kind: "leaf", entries, length: entries.length };
+}
+function concat(left, right) {
+  return { kind: "concat", left, right, length: left.length + right.length };
+}
+function materialize(node) {
+  if (node.kind === "leaf")
+    return node.entries;
+  const entries = new Array(node.length);
+  const pending = [node];
+  let index = 0;
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (current.kind === "concat") {
+      pending.push(current.right, current.left);
+      continue;
+    }
+    for (const entry of current.entries) {
+      entries[index] = entry;
+      index += 1;
+    }
+  }
+  return entries;
+}
+function windowSnapshot(node, hasMore, revision, change) {
+  let entries;
+  return {
+    get entries() {
+      entries ??= materialize(node);
+      return entries;
+    },
+    hasMore,
+    revision,
+    change
+  };
+}
+var MutableSessionEventSource = class {
+  listeners = /* @__PURE__ */ new Set();
+  window = leaf([]);
+  snapshot = windowSnapshot(this.window, false, 0, { kind: "replace", entries: [] });
+  /** @returns the cached event-window snapshot. */
+  getSnapshot() {
+    return this.snapshot;
+  }
+  /**
+   * Subscribe to synchronous window publication.
+   * @param listener - invalidation callback.
+   * @returns unsubscribe function.
+   */
+  subscribe(listener) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+  /**
+   * Replace the complete contiguous window.
+   * @param entries - complete window.
+   * @param hasMore - whether older history remains.
+   */
+  replace(entries, hasMore) {
+    this.window = leaf(entries);
+    this.publish(hasMore, { kind: "replace", entries });
+  }
+  /**
+   * Prepend one older contiguous page.
+   * @param entries - newly loaded older entries.
+   * @param hasMore - whether still older history remains.
+   */
+  prepend(entries, hasMore) {
+    this.window = concat(leaf(entries), this.window);
+    this.publish(hasMore, { kind: "prepend", entries });
+  }
+  /**
+   * Append one contiguous live entry.
+   * @param entry - live tail entry.
+   */
+  append(entry) {
+    const entries = [entry];
+    this.window = concat(this.window, leaf(entries));
+    this.publish(this.snapshot.hasMore, {
+      kind: "append",
+      entries
+    });
+  }
+  /**
+   * Replace one attempt's transient rows with its committed durable settlement.
+   * @param attemptId - process-local attempt whose live rows are now redundant.
+   * @param entry - durable settlement committed for that attempt.
+   */
+  settleAssistant(attemptId, entry) {
+    const entries = materialize(this.window).filter((candidate) => candidate.type !== "transient" || candidate.event.data.attemptId !== attemptId);
+    if (entry !== void 0) {
+      const index = entries.findIndex((candidate) => candidate.event.seq > entry.event.seq);
+      if (index < 0)
+        entries.push(entry);
+      else
+        entries.splice(index, 0, entry);
+    }
+    this.window = leaf(entries);
+    this.publish(this.snapshot.hasMore, {
+      kind: "settle-assistant",
+      attemptId,
+      ...entry === void 0 ? {} : { entry }
+    });
+  }
+  publish(hasMore, change) {
+    this.snapshot = windowSnapshot(this.window, hasMore, this.snapshot.revision + 1, change);
+    (0, import_dsh_client_store.notifySubscribers)(this.listeners, "[session-controller] event feed");
+  }
+};
+
+// node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/sessions/notifier.js
+var import_dsh_client_store2 = require("@deepseek-ai/dsh-client-store");
+var Notifier = class {
+  rebuild;
+  listeners = /* @__PURE__ */ new Set();
+  dirty = false;
+  notifyPending = false;
+  scheduled = "none";
+  scheduleGeneration = 0;
+  /** @param rebuild - snapshot rebuild function injected by the owner (writes the owner's snapshotCache). */
+  constructor(rebuild) {
+    this.rebuild = rebuild;
+  }
+  /**
+   * uSES subscription entry.
+   * @param listener - change callback.
+   * @returns the unsubscribe function.
+   */
+  subscribe(listener) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+  /** Mark the snapshot dirty and notify in a microtask. */
+  markDirty() {
+    this.dirty = true;
+    this.notifyPending = true;
+    if (this.scheduled === "microtask")
+      return;
+    this.schedule("microtask");
+  }
+  /** Mark the snapshot dirty and publish cumulative state at most once per frame. */
+  markFrameDirty() {
+    this.dirty = true;
+    this.notifyPending = true;
+    if (this.scheduled !== "none")
+      return;
+    this.schedule(typeof globalThis.requestAnimationFrame === "function" ? "frame" : "microtask");
+  }
+  /**
+   * Synchronous flush: controlled-input writes must notify in the same tick as
+   * onChange, or React rolls the DOM back to the stale value and the caret jumps to the end.
+   */
+  notifyNow() {
+    this.dirty = true;
+    this.notifyPending = true;
+    this.invalidateSchedule();
+    this.flush();
+  }
+  /**
+   * Pre-getSnapshot check: rebuild synchronously when dirty (read path
+   * before first subscribe / while unobserved). Notification stays pending.
+   */
+  ensureFresh() {
+    if (!this.dirty)
+      return;
+    this.dirty = false;
+    this.rebuild();
+  }
+  schedule(kind) {
+    const generation = ++this.scheduleGeneration;
+    this.scheduled = kind;
+    const publish = () => {
+      if (generation !== this.scheduleGeneration)
+        return;
+      this.scheduled = "none";
+      this.flush();
+    };
+    if (kind === "frame") {
+      globalThis.requestAnimationFrame(publish);
+    } else {
+      queueMicrotask(publish);
+    }
+  }
+  invalidateSchedule() {
+    this.scheduleGeneration++;
+    this.scheduled = "none";
+  }
+  flush() {
+    if (!this.notifyPending)
+      return;
+    if (this.listeners.size === 0)
+      return;
+    this.notifyPending = false;
+    if (this.dirty) {
+      this.dirty = false;
+      this.rebuild();
+    }
+    (0, import_dsh_client_store2.notifySubscribers)(this.listeners, "[session-controller]");
+  }
+};
+
+// node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/sessions/projection-store.js
+var ProjectionValueStore = class {
+  rows = /* @__PURE__ */ new Map();
+  channels = /* @__PURE__ */ new Map();
+  valuesCache;
+  /** Coarse any-key channel (no snapshot cache to rebuild: reads hit rows directly). */
+  anyNotifier = new Notifier(() => {
+  });
+  /**
+   * Key-addressed bare observable face (the useProjection resolution path).
+   * Always defined — absence is an `undefined` snapshot, never a missing
+   * face, so a component may subscribe before the key ever carries a value.
+   * @param key - projection key.
+   * @returns the identity-stable face for this key.
+   */
+  faceOf(key) {
+    return this.channel(key).face;
+  }
+  /**
+   * Current whole value for a key (erased framework read; typed reads go
+   * through `useProjection`'s map lookup).
+   * @param key - projection key.
+   * @returns the value, or undefined while the key is absent.
+   */
+  get(key) {
+    return this.rows.get(key)?.value;
+  }
+  /**
+   * Read the accepted Host watermark without subscribing or copying a value.
+   * @param key - projection key.
+   * @returns the current sequence, or undefined for absent and cached values.
+   */
+  seqOf(key) {
+    const row = this.rows.get(key);
+    return row?.kind === "sequenced" ? row.seq : void 0;
+  }
+  /**
+   * Read every current projection value as one reference-stable snapshot.
+   * @returns The same frozen value map until a row changes.
+   */
+  values() {
+    if (this.valuesCache === void 0) {
+      this.valuesCache = Object.freeze(Object.fromEntries([...this.rows].map(([key, row]) => [key, row.value])));
+    }
+    return this.valuesCache;
+  }
+  /**
+   * Subscribe to any-key changes (microtask-batched) — the manager's list
+   * rebuild channel.
+   * @param listener - change callback.
+   * @returns the unsubscribe function.
+   */
+  subscribeAny(listener) {
+    return this.anyNotifier.subscribe(listener);
+  }
+  /**
+   * Apply one finished value from the Session control stream.
+   * @param key - projection key.
+   * @param value - whole value computed by the host unit.
+   * @param seq - the unit's watermark at emission.
+   */
+  apply(key, value, seq) {
+    const row = this.rows.get(key);
+    if (row?.kind === "sequenced" && seq <= row.seq)
+      return;
+    this.rows.set(key, { kind: "sequenced", value, seq });
+    this.changed(key);
+  }
+  /**
+   * Fill keys from a Host block labeled `cached`: a zero-I/O
+   * view of the persisted checkpoint. A cached value lands only where no
+   * sequenced row exists: a connected Session has already answered for such
+   * a key, and the list's view of the persisted checkpoint cannot be newer
+   * than it.
+   * @param values - whole values by key viewed from the persisted checkpoint.
+   */
+  applyCached(values) {
+    for (const key of Object.keys(values)) {
+      if (this.rows.get(key)?.kind === "sequenced")
+        continue;
+      this.rows.set(key, { kind: "cached", value: values[key] });
+      this.changed(key);
+    }
+  }
+  /**
+   * Seed from a history tail page's projections block. Every cached row is
+   * discarded first, regardless of seq: the block comes from the connected
+   * Session, and a value viewed from the persisted checkpoint never outranks
+   * it. Then every carried key lands under the same seq rule as frames, and a
+   * key the block omits is capability-absent as of the cut — its row clears
+   * unless a newer frame already superseded the cut (a stale baseline can
+   * neither overwrite nor clear newer sequenced values).
+   * @param baseline - the response's projections block.
+   */
+  seed(baseline) {
+    for (const [key, row] of this.rows) {
+      if (row.kind !== "cached")
+        continue;
+      this.rows.delete(key);
+      this.changed(key);
+    }
+    const values = baseline.values;
+    for (const key of Object.keys(values))
+      this.apply(key, values[key], baseline.asOfSeq);
+    for (const [key, row] of this.rows) {
+      if (Object.hasOwn(values, key))
+        continue;
+      if (row.kind === "sequenced" && row.seq > baseline.asOfSeq)
+        continue;
+      this.rows.delete(key);
+      this.changed(key);
+    }
+  }
+  /** Discard one Host generation's values and watermarks while preserving subscribed faces. */
+  clear() {
+    for (const key of this.rows.keys()) {
+      this.rows.delete(key);
+      this.changed(key);
+    }
+  }
+  changed(key) {
+    this.valuesCache = void 0;
+    this.channels.get(key)?.notifier.markDirty();
+    this.anyNotifier.markDirty();
+  }
+  channel(key) {
+    let channel = this.channels.get(key);
+    if (channel === void 0) {
+      const notifier = new Notifier(() => {
+      });
+      channel = {
+        notifier,
+        face: {
+          getSnapshot: () => this.rows.get(key)?.value,
+          subscribe: (listener) => notifier.subscribe(listener)
+        }
+      };
+      this.channels.set(key, channel);
+    }
+    return channel;
+  }
+};
+
+// node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/time-zone.js
+function resolvedClientTimeZone() {
+  const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (typeof timeZone !== "string" || timeZone.length === 0) {
+    throw new Error("browser time zone is unavailable");
+  }
+  return timeZone;
+}
+
+// node_modules/@deepseek-ai/dsh-llm/lib/types/error.js
+var LLM_FAILURE_CODES = {
+  ABORTED: {},
+  ACCOUNT_QUOTA: {},
+  ACCOUNT_SIGN_IN_REQUIRED: {},
+  ACCOUNT_TOKEN_INVALID: {},
+  AUTH: {},
+  CLIENT_UPGRADE_REQUIRED: {},
+  CONTENT_REFUSED: {},
+  CONTEXT_WINDOW_EXCEEDED: {},
+  DISCOVERY_FAILED: {},
+  DISCOVERY_UNSUPPORTED: {},
+  DUPLICATE_ADAPTER: {},
+  DUPLICATE_DIRECTORY: {},
+  DUPLICATE_DISCOVERY: {},
+  EMPTY_RESPONSE: { retryChoice: true },
+  FILES_API: {},
+  IMAGE_OFFLOAD_REQUIRED: {},
+  INVALID_ADAPTER: {},
+  INVALID_CATALOG: {},
+  INVALID_CONFIG: {},
+  INVALID_CREDENTIAL: {},
+  INVALID_DIRECTORY: {},
+  INVALID_DISCOVERY: {},
+  INVALID_MODEL_CONTEXT: {},
+  INVALID_MODEL_INFO: {},
+  INVALID_MODEL_MAX_TOKENS: {},
+  INVALID_MODEL_REASONING: {},
+  INVALID_PREPARED_CALL: {},
+  INVALID_REPLAY_STATE: {},
+  INVALID_REQUEST: {},
+  INVALID_RESPONSE: {},
+  // Completed tool-call arguments are invalid JSON or not an object. The attempt fails before
+  // any tool runs; a new request samples fresh output. Protocol violations stay MALFORMED_RESPONSE.
+  INVALID_TOOL_ARGUMENTS: { retryChoice: true },
+  MALFORMED_RESPONSE: { retryChoice: true },
+  MISSING_CREDENTIAL: {},
+  MODEL_SWITCH_COMPACTION_FAILED: {},
+  MODEL_UNSUPPORTED: {},
+  NO_ADAPTER: {},
+  NO_CREDENTIAL_STORE: {},
+  NO_DISCOVERY: {},
+  PI_AI_ERROR: {},
+  QUOTA: { retryChoice: true },
+  RATE_LIMIT: { retryChoice: true },
+  REGISTRATION_DISPOSED: {},
+  REQUEST_EXTENSION: {},
+  REQUEST_HEADERS: {},
+  SERVER: { retryChoice: true },
+  STREAM_CLOSED: { retryChoice: true },
+  TIMEOUT: { retryChoice: true },
+  TRANSPORT: { retryChoice: true },
+  UNKNOWN: {},
+  UNKNOWN_MODEL: {},
+  UNSTORABLE_PROVIDER_ID: {},
+  UNSUPPORTED_CONTENT: {},
+  UNSUPPORTED_OPTION: {},
+  UNSUPPORTED_REASONING_EFFORT: {}
+};
+var RETRY_CODE_CHOICES = Object.freeze(Object.keys(LLM_FAILURE_CODES).filter((code) => "retryChoice" in LLM_FAILURE_CODES[code]));
+var STRUCTURED_CONTEXT_OVERFLOW = new RegExp(String.raw`(?:^|[^a-z0-9])context[\s_-](?:length|window)[\s_-]` + String.raw`(?:exceed(?:ed|s)?|overflow(?:ed)?|limit[\s_-]exceeded)(?:$|[^a-z0-9])`, "i");
+var TOO_LARGE_FOR_CONTEXT = new RegExp(String.raw`\b(?:request|prompt|input|messages?)\s+(?:is\s+|are\s+)?` + String.raw`too\s+(?:large|long)\s+for\s+(?:(?:this|the)\s+)?` + String.raw`(?:model(?:'s)?\s+)?context(?:\s+window)?\b`, "i");
+var EXCEEDS_MODEL_CONTEXT = new RegExp(String.raw`\b(?:input|prompt|request|messages?)\b.{0,40}` + String.raw`\b(?:exceed(?:s|ed)?|overflows?|is\s+larger\s+than)\b.{0,40}` + String.raw`\b(?:the\s+)?(?:model(?:'s)?\s+)?context(?:\s+(?:length|window))?\b`, "i");
 
 // node_modules/@deepseek-ai/dsh-llm/lib/types/assistant-stream.js
 function safeTime(value) {
@@ -3086,13 +3268,18 @@ var Session = class {
   // ---- Window and derived state (all private; the snapshot is the only read API) ----
   baseSeq = SessionLogOffset(0);
   hasMore = false;
+  historyWasPartial = false;
   openState = "cold";
   openError = null;
   openPromise = null;
   /** Bumped by stream replacement to invalidate an in-flight doOpen. Stale
    *  passes drop all writes once the generation moves on. */
   openGeneration = 0;
-  loadingOlder = false;
+  get loadingOlder() {
+    return this.historyLoadStatus === "loading";
+  }
+  historyLoadStatus = "idle";
+  olderRequest = null;
   /** Shared low-water target of the running jump loop; null when no jump is paging. */
   jumpTargetSeq = null;
   /** The running jump loop's completion, shared by retargeting callers. */
@@ -3102,7 +3289,6 @@ var Session = class {
   assistantStream = new ClientAssistantStream();
   running = false;
   address;
-  parentAvailable;
   /**
    * Sticky send marker, private input of the composerPhase derivation: set
    * when the Host accepts a prompt, never reset — the blank → engaging edge of
@@ -3162,7 +3348,6 @@ var Session = class {
     this.options = options;
     this.projections = options.projections ?? new ProjectionValueStore();
     this.address = options.address;
-    this.parentAvailable = options.parentAvailable;
     this.notifier = new Notifier(() => {
       this.snapshotCache = this.buildSnapshot();
     });
@@ -3254,9 +3439,7 @@ var Session = class {
       const routedContent = content;
       const routed = await this.remote.subagents.prompt({
         requestId: requestId ?? randomUUID(),
-        parentSessionId: this.address.parentSessionId,
         childSessionId: this.address.childSessionId,
-        mode: "continuable",
         delivery: mode,
         content: routedContent,
         clientTimeZone: resolvedClientTimeZone()
@@ -3309,9 +3492,7 @@ var Session = class {
     });
     if (!result.ok)
       return result;
-    const binary = atob(result.value.data);
-    const data = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-    return { ok: true, value: { attachment: result.value.attachment, data } };
+    return { ok: true, value: { attachment: result.value.attachment, data: base64ToBytes(result.value.data) } };
   }
   /** Apply one operation to a still-pending queue occurrence. */
   async updateQueue(itemId, action) {
@@ -3320,13 +3501,13 @@ var Session = class {
   /**
    * Stop the active turn while the Host preserves pending inbox work; failures
    * land in promptError (same error-strip display slot). A subagent address
-   * routes through `subagents.interruptByParent`, whose durable parent-address
-   * authority works without a live parent Agent.
+   * routes through `subagents.interruptByUser`, authorized on the target Session
+   * without requiring a live parent Agent.
    * @returns the cancel result.
    */
   async cancel() {
     const address = this.address;
-    const result = address !== void 0 ? await this.remote.subagents.interruptByParent(address.childSessionId, address.parentSessionId, "continuable") : await this.remote.session.cancel({ sessionId: this.sessionId });
+    const result = address !== void 0 ? await this.remote.subagents.interruptByUser(address.childSessionId) : await this.remote.session.cancel({ sessionId: this.sessionId });
     if (!result.ok) {
       this.promptError = { op: "stop", error: result.error };
       this.notifier.markDirty();
@@ -3376,31 +3557,98 @@ var Session = class {
     this.openPromise = promise;
     return promise;
   }
-  /** Prepend one Turn-aligned page: at least 50 messages and two Turn starts, capped at 500 messages. */
-  async loadOlder() {
-    if (this.openState !== "open" || !this.hasMore || this.loadingOlder)
-      return;
+  /** @inheritdoc */
+  async loadOlder(options) {
+    const request = this.prepareOlder();
+    await request?.promise;
+    if (request !== null && this.olderRequest === request && (!options?.deferConsumption || request.page?.entries.length === 0))
+      this.consumeOlder();
+  }
+  prepareOlder() {
+    if (this.olderRequest !== null)
+      return this.olderRequest;
     const events = this.events;
-    if (events === void 0)
-      return;
-    this.loadingOlder = true;
+    if (this.openState !== "open" || !this.hasMore || this.loadingOlder || events === void 0)
+      return null;
+    const request = {
+      generation: this.openGeneration,
+      beforeSeq: this.baseSeq,
+      page: null,
+      invalidated: false,
+      recovering: false,
+      consuming: false
+    };
+    this.olderRequest = request;
+    this.historyLoadStatus = "loading";
     this.notifier.markDirty();
-    try {
-      await events.prepend({
-        beforeSeq: this.baseSeq,
-        ...HISTORY_PAGE_OPTIONS
-      });
-    } catch (error) {
-      if (!isRemoteFailure(error)) {
-        console.error("[session-controller] loadOlder failed:", error);
+    request.promise = (async () => {
+      try {
+        await events.prepend({ beforeSeq: request.beforeSeq, ...HISTORY_PAGE_OPTIONS });
+        if (this.olderRequest !== request)
+          return;
+        if (request.invalidated || request.generation !== this.openGeneration || request.beforeSeq !== this.baseSeq)
+          return;
+        const page = request.page;
+        const first = page?.entries[0];
+        this.historyLoadStatus = page === null || (first === void 0 ? page.hasMore : first.event.seq >= request.beforeSeq) ? "error" : "pendingConsumption";
+      } catch (error) {
+        if (this.olderRequest !== request)
+          return;
+        request.page = null;
+        this.historyLoadStatus = "error";
+        if (!isRemoteFailure(error))
+          console.error("[session-controller] loadOlder failed:", error);
+      } finally {
+        if (this.olderRequest === request) {
+          if (request.invalidated && this.events === events) {
+            request.recovering = true;
+            this.historyLoadStatus = "loading";
+            events.restart();
+          } else if (this.historyLoadStatus === "error")
+            this.olderRequest = null;
+          this.notifier.markDirty();
+        }
       }
+    })();
+    return request;
+  }
+  /** @inheritdoc */
+  consumeOlder() {
+    const request = this.olderRequest;
+    if (request === null || request.consuming || this.historyLoadStatus !== "pendingConsumption" || request.page === null)
+      return false;
+    if (this.openState !== "open" || request.invalidated || request.generation !== this.openGeneration || request.beforeSeq !== this.baseSeq) {
+      this.clearOlderHistory();
+      return false;
+    }
+    const page = request.page;
+    request.consuming = true;
+    try {
+      this.prependWindow(page.entries, page.hasMore);
+      return true;
+    } catch (error) {
+      if (this.olderRequest === request)
+        this.historyLoadStatus = "error";
+      throw error;
     } finally {
-      this.loadingOlder = false;
+      if (this.olderRequest === request) {
+        this.olderRequest = null;
+        if (this.historyLoadStatus !== "error")
+          this.historyLoadStatus = "idle";
+      }
       this.notifier.markDirty();
     }
   }
+  clearOlderHistory() {
+    this.olderRequest = null;
+    this.historyLoadStatus = this.pendingHistory === null ? "idle" : "loading";
+    this.notifier.markDirty();
+  }
   /** Jump loader: page backwards until the window covers seq (see ISession.loadThrough). */
   loadThrough(seq) {
+    this.consumeOlder();
+    if (this.olderRequest !== null)
+      return Promise.resolve();
     if (this.openState !== "open" || !this.hasMore || this.baseSeq <= seq)
       return Promise.resolve();
     if (this.jumpPromise !== null) {
@@ -3419,32 +3667,44 @@ var Session = class {
     };
     this.pendingHistory = pending;
     this.jumpTargetSeq = seq;
-    this.loadingOlder = true;
+    this.historyLoadStatus = "loading";
     this.notifier.markDirty();
     const generation = this.openGeneration;
     this.jumpPromise = (async () => {
       try {
-        while (pending.hasMore && this.jumpTargetSeq !== null && pending.beforeSeq > this.jumpTargetSeq) {
+        while (this.jumpTargetSeq !== null && pending.beforeSeq > this.jumpTargetSeq) {
           if (generation !== this.openGeneration)
             return;
           const before = pending.beforeSeq;
           await events.prepend({ beforeSeq: before, ...JUMP_PAGE_OPTIONS });
-          if (pending.beforeSeq >= before)
+          if (generation !== this.openGeneration || this.pendingHistory !== pending)
+            return;
+          if (pending.beforeSeq >= before) {
+            if (pending.hasMore)
+              this.historyLoadStatus = "error";
+            return;
+          }
+          if (!pending.hasMore)
             return;
         }
       } catch (error) {
+        if (generation === this.openGeneration && this.pendingHistory === pending)
+          this.historyLoadStatus = "error";
         if (!isRemoteFailure(error)) {
           console.error("[session-controller] loadThrough failed:", error);
         }
       } finally {
-        this.jumpTargetSeq = null;
-        this.jumpPromise = null;
-        this.pendingHistory = null;
-        this.loadingOlder = false;
-        if (generation === this.openGeneration && pending.pages.length > 0) {
-          this.prependWindow(pending.pages.reverse().flat(), pending.hasMore);
+        if (this.pendingHistory === pending) {
+          this.jumpTargetSeq = null;
+          this.jumpPromise = null;
+          this.pendingHistory = null;
+          if (this.historyLoadStatus === "loading")
+            this.historyLoadStatus = "idle";
+          if (generation === this.openGeneration && pending.pages.length > 0) {
+            this.prependWindow(pending.pages.reverse().flat(), pending.hasMore);
+          }
+          this.notifier.markDirty();
         }
-        this.notifier.markDirty();
       }
     })();
     return this.jumpPromise;
@@ -3455,10 +3715,13 @@ var Session = class {
   async resync() {
     if (this.openState === "cold")
       return;
-    this.openGeneration++;
+    const generation = ++this.openGeneration;
+    this.clearOlderHistory();
     const events = this.events;
     this.events = void 0;
     await events?.dispose();
+    if (generation !== this.openGeneration)
+      return;
     this.openPromise = null;
     this.openState = "cold";
     this.openError = null;
@@ -3504,26 +3767,14 @@ var Session = class {
    * Install or clear the catalog-discovered transport address. A changed
    * address rebuilds an already-open window through its new history route.
    * @param address - direct parent/child address, or undefined for ordinary transport.
-   * @param parentAvailable - latest exact-parent availability hint, or undefined before a catalog read.
    */
-  configureSubagent(address, parentAvailable) {
+  configureSubagent(address) {
     const same = this.address?.parentSessionId === address?.parentSessionId && this.address?.childSessionId === address?.childSessionId && this.address?.mode === address?.mode;
     this.address = address;
-    this.parentAvailable = parentAvailable;
     if (!same && this.openState !== "cold")
       void this.resync();
     else
       this.notifier.markDirty();
-  }
-  /**
-   * Update only the parent availability hint from a catalog refresh.
-   * @param available - whether the exact direct parent is live.
-   */
-  handleSubagentParentAvailable(available) {
-    if (this.parentAvailable === available)
-      return;
-    this.parentAvailable = available;
-    this.notifier.markDirty();
   }
   /**
    * Apply the Manager's effective display blank, further reconciled with the
@@ -3542,9 +3793,14 @@ var Session = class {
     this.blankBit = blank;
     this.notifier.markDirty();
   }
-  /** `api-session/removed` relay: flag the snapshot while retaining the resident instance. */
-  handleRemoved() {
-    this.removed = true;
+  /**
+   * Set `SessionSnapshot.removed`; the resident instance is retained.
+   * @param removed - whether the Host Session list omits this Session.
+   */
+  handleRemoved(removed) {
+    if (this.removed === removed)
+      return;
+    this.removed = removed;
     this.notifier.markDirty();
   }
   /**
@@ -3554,6 +3810,49 @@ var Session = class {
   handleAgentError(message) {
     this.lastAgentError = message;
     this.notifier.markDirty();
+  }
+  /**
+   * Keep only the last page visible and buffer the older entries in the event stream, so paging back returns them
+   * without a request. Applies only to an open window longer than one page with no paging in progress.
+   */
+  bufferOlder() {
+    this.consumeOlder();
+    const events = this.events;
+    if (this.openState !== "open" || events === void 0 || this.olderRequest !== null || this.pendingHistory !== null)
+      return;
+    const { entries } = this.eventSource.getSnapshot();
+    const start = tailPageStart(entries, HISTORY_PAGE_OPTIONS.turnWindow);
+    const first = entries[start];
+    const older = entries.slice(0, start);
+    if (first === void 0 || older.length === 0 || !older.every(isDurableEntry))
+      return;
+    events.bufferOlder(older, first.event.seq, this.hasMore);
+    this.baseSeq = SessionLogOffset(first.event.seq);
+    this.hasMore = true;
+    this.historyWasPartial = true;
+    this.eventSource.replace(entries.slice(start), true);
+    this.notifier.markDirty();
+  }
+  /**
+   * Close the event connection and drop the window while keeping the Session object, including pending
+   * submission echoes; the next `open()` connects as the first open did.
+   * @returns when the Remote iterator has completed teardown.
+   */
+  async disconnect() {
+    if (this.openState === "cold")
+      return;
+    this.openGeneration++;
+    this.clearOlderHistory();
+    const events = this.events;
+    this.events = void 0;
+    this.openPromise = null;
+    this.openState = "cold";
+    this.openError = null;
+    this.baseSeq = SessionLogOffset(0);
+    this.hasMore = false;
+    this.eventSource.replace([], false);
+    this.notifier.markDirty();
+    await events?.dispose();
   }
   /**
    * Stop the Session's live Remote source.
@@ -3568,6 +3867,7 @@ var Session = class {
         this.retireFailedSubmission(requestId);
     }
     this.openGeneration++;
+    this.clearOlderHistory();
     const events = this.events;
     this.events = void 0;
     await events?.dispose();
@@ -3614,7 +3914,10 @@ var Session = class {
         this.installWindow(change.entries, change.hasMore, change.page.projections === void 0 ? void 0 : projectionsBaseline(change.page.projections), change.page.assistantStream);
         return;
       case "prepend":
-        this.prependWindow(change.entries, change.hasMore);
+        if (this.olderRequest !== null) {
+          this.olderRequest.page = { entries: change.entries, hasMore: change.hasMore };
+        } else
+          this.prependWindow(change.entries, change.hasMore);
         return;
       case "append":
         this.publishAssistantEntry(this.assistantStream.acceptDurable(change.entry));
@@ -3626,8 +3929,14 @@ var Session = class {
   /** Replace the complete contiguous window and apply page-owned projection metadata. */
   installWindow(entries, hasMore, projections, assistantStream) {
     const visible = this.assistantStream.replace(entries, assistantStream);
+    if (this.olderRequest !== null && this.loadingOlder && !this.olderRequest.recovering) {
+      this.olderRequest.invalidated = true;
+      this.olderRequest.page = null;
+    } else
+      this.clearOlderHistory();
     this.baseSeq = SessionLogOffset(entries[0]?.event.seq ?? 0);
     this.hasMore = hasMore;
+    this.historyWasPartial ||= hasMore;
     if (this.pendingHistory !== null) {
       this.pendingHistory.beforeSeq = this.baseSeq;
       this.pendingHistory.hasMore = hasMore;
@@ -3683,7 +3992,6 @@ var Session = class {
         this.notifier.markDirty();
     } else if (result?.type === "transient") {
       this.eventSource.append(result.entry);
-      this.notifier.markDirty();
     }
   }
   /** Prepend one stream-validated history page. */
@@ -3697,6 +4005,7 @@ var Session = class {
     }
     this.baseSeq = entries[0] === void 0 ? this.baseSeq : SessionLogOffset(entries[0].event.seq);
     this.hasMore = hasMore;
+    this.historyWasPartial ||= hasMore;
     this.eventSource.prepend(entries, hasMore);
   }
   /** Append one stream-validated live event. */
@@ -3844,6 +4153,7 @@ var Session = class {
     if (!isRemoteFailure(error))
       throw error;
     this.openGeneration++;
+    this.clearOlderHistory();
     this.events = void 0;
     this.openPromise = null;
     this.openState = "error";
@@ -3858,14 +4168,15 @@ var Session = class {
       pendingSubmissions: this.acceptedSubmissions,
       running: this.running,
       subagent: this.address === void 0 ? null : {
-        address: this.address.mode === "unknown" && identity != null ? { ...this.address, mode: identity.mode } : this.address,
-        ...this.parentAvailable === void 0 ? {} : { parentAvailable: this.parentAvailable }
+        address: this.address.mode === "unknown" && identity != null ? { ...this.address, mode: identity.mode } : this.address
       },
       removed: this.removed,
       openState: this.openState,
       openError: this.openError,
       hasMore: this.hasMore,
+      historyWasPartial: this.historyWasPartial,
       loadingOlder: this.loadingOlder,
+      historyLoadStatus: this.historyLoadStatus,
       promptError: this.promptError,
       blank: this.blankBit,
       lastAgentError: this.lastAgentError,
@@ -4297,8 +4608,24 @@ function openSshManager({ gateway, mark, close, connected }) {
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-modal", "true");
   panel.setAttribute("aria-label", "\u8FDC\u7A0B\u673A\u5668\u7BA1\u7406");
-  const dismiss = element("button", "\xD7", "close");
+  const header = element("div", "", "hostManagerHeader");
+  const dismiss = element("button", "", "hostManagerClose");
+  dismiss.type = "button";
   dismiss.setAttribute("aria-label", "\u5173\u95ED\u673A\u5668\u7BA1\u7406");
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("width", "20");
+  icon.setAttribute("height", "20");
+  icon.setAttribute("aria-hidden", "true");
+  const cross = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  cross.setAttribute("d", "M6 6l12 12M18 6L6 18");
+  cross.setAttribute("fill", "none");
+  cross.setAttribute("stroke", "currentColor");
+  cross.setAttribute("stroke-width", "1.5");
+  cross.setAttribute("stroke-linecap", "round");
+  icon.append(cross);
+  dismiss.append(icon);
+  header.append(element("h3", "\u8FDC\u7A0B\u673A\u5668\u7BA1\u7406"), dismiss);
   dismiss.onclick = close;
   const description = element("p", "\u8BFB\u53D6 SSH \u914D\u7F6E\uFF0C\u4E0E VS Code \u5171\u7528\u673A\u5668\u548C\u8FDE\u63A5\u9009\u9879\u3002", "muted");
   const path = element("div", "", "hostManagerSubhead");
@@ -4339,7 +4666,7 @@ function openSshManager({ gateway, mark, close, connected }) {
   decline.type = "button";
   installation.append(installationTitle, installationDetails, installationPath, backgroundHint, approve, decline);
   form.append(input, add, refresh);
-  panel.append(dismiss, element("h3", "\u8FDC\u7A0B\u673A\u5668\u7BA1\u7406"), description, path, status, list, form, challenge, installation);
+  panel.append(header, description, path, status, list, form, challenge, installation);
   backdrop.append(panel);
   backdrop.onclick = (event) => {
     if (event.target === backdrop) close();
@@ -4369,6 +4696,7 @@ function openSshManager({ gateway, mark, close, connected }) {
   let installationId;
   let installationDecision;
   let lastHosts = "";
+  let pollGeneration = 0;
   let completed = /* @__PURE__ */ new Set();
   const phases = { checking: "\u68C0\u67E5\u4E2D\u2026", "awaiting-installation": "\u7B49\u5F85\u786E\u8BA4", "awaiting-url": "\u7B49\u5F85\u8BA4\u8BC1\u5730\u5740", installing: "\u5B89\u88C5\u4E2D\u2026", preparing: "\u542F\u52A8\u4E2D\u2026", connecting: "\u8FDE\u63A5\u4E2D\u2026", cancelling: "\u53D6\u6D88\u4E2D\u2026" };
   const request = async (payload) => {
@@ -4399,10 +4727,11 @@ function openSshManager({ gateway, mark, close, connected }) {
   };
   const poll = async () => {
     if (disposed) return;
+    const generation = ++pollGeneration;
     clearTimeout(timer);
     try {
       const data = await request();
-      if (disposed) return;
+      if (disposed || generation !== pollGeneration) return;
       path.textContent = data.configFile;
       const hostKey = JSON.stringify([data.hosts, data.operations.map((op) => [op.id, op.alias, op.phase])]);
       if (lastHosts !== hostKey) {
@@ -4418,10 +4747,39 @@ function openSshManager({ gateway, mark, close, connected }) {
           actions.className = "actions";
           const button = element("button", "\u8FDE\u63A5");
           const operation2 = data.operations.findLast((op) => op.alias === host.alias);
+          const busy = Boolean(phases[operation2?.phase]);
+          const connectionState = busy ? operation2.phase : host.connection?.state ?? (operation2?.phase === "failed" ? "failed" : "disconnected");
+          const connection = element("span", phases[connectionState] || { connected: "\u5DF2\u8FDE\u63A5", failed: "\u8FDE\u63A5\u5931\u8D25", disconnected: "\u672A\u8FDE\u63A5" }[connectionState], "hostConnectionStatus");
+          connection.dataset.state = connectionState;
+          connection.title = host.connection?.error || operation2?.error || "";
           button.disabled = Boolean(phases[operation2?.phase]);
-          button.textContent = phases[operation2?.phase] || (operation2?.phase === "ready" ? "\u91CD\u65B0\u8FDE\u63A5" : "\u8FDE\u63A5");
+          button.textContent = phases[operation2?.phase] || (host.connection || ["ready", "failed"].includes(operation2?.phase) ? "\u91CD\u65B0\u8FDE\u63A5" : "\u8FDE\u63A5");
           button.onclick = () => perform(() => connect(host.alias));
           actions.append(button);
+          if (!busy && (host.connection || operation2?.phase === "failed")) {
+            const disconnect = element("button", "\u65AD\u5F00\u8FDE\u63A5");
+            disconnect.type = "button";
+            disconnect.onclick = () => perform(async () => {
+              disconnect.disabled = true;
+              button.disabled = true;
+              ++pollGeneration;
+              clearTimeout(timer);
+              try {
+                await request({ action: "disconnect", alias: host.alias });
+                active = void 0;
+                status.dataset.error = "false";
+                status.textContent = `\u5DF2\u65AD\u5F00 ${host.alias}`;
+                challenge.hidden = true;
+                installation.hidden = true;
+                lastHosts = "";
+                await connected();
+              } finally {
+                lastHosts = "";
+                await poll();
+              }
+            });
+            actions.prepend(disconnect);
+          }
           if (operation2?.phase === "installing") {
             const cancelInstall = element("button", "\xD7");
             cancelInstall.type = "button";
@@ -4439,7 +4797,7 @@ function openSshManager({ gateway, mark, close, connected }) {
             });
             actions.append(cancelInstall);
           }
-          row.append(label, meta, actions);
+          row.append(label, connection, meta, actions);
           list.append(row);
         }
         if (!data.hosts.length) list.append(element("p", "SSH \u914D\u7F6E\u4E2D\u8FD8\u6CA1\u6709\u673A\u5668\u3002", "muted"));
@@ -4494,8 +4852,12 @@ ${plan.installNode ? `\u73B0\u6709 Node.js ${plan.existingNode ?? "\u672A\u5B89\
         if (operation.phase === "connecting") status.textContent = `\u6B63\u5728\u8FDE\u63A5 ${operation.alias}\u2026`;
         if (operation.phase === "ready" && !completed.has(operation.id)) {
           completed.add(operation.id);
-          status.textContent = `\u5DF2\u8FDE\u63A5 ${operation.alias}`;
           await connected();
+        }
+        if (operation.phase === "ready") {
+          const current = data.hosts.find((host) => host.alias === operation.alias)?.connection;
+          status.dataset.error = String(current?.state === "failed");
+          status.textContent = current?.state === "connected" ? `\u5DF2\u8FDE\u63A5 ${operation.alias}` : current?.state === "failed" ? `${operation.alias} \u8FDE\u63A5\u5931\u8D25${current.error ? `\uFF1A${current.error}` : ""}` : current ? `\u6B63\u5728\u8FDE\u63A5 ${operation.alias}\u2026` : `\u5DF2\u65AD\u5F00 ${operation.alias}`;
         }
         if (operation.phase === "failed" || operation.phase === "cancelled") {
           status.dataset.error = "true";
@@ -4503,10 +4865,12 @@ ${plan.installNode ? `\u73B0\u6709 Node.js ${plan.existingNode ?? "\u672A\u5B89\
         }
       }
     } catch (error) {
-      status.textContent = error.message;
-      status.dataset.error = "true";
+      if (generation === pollGeneration) {
+        status.textContent = error.message;
+        status.dataset.error = "true";
+      }
     } finally {
-      if (!disposed) timer = setTimeout(poll, 700);
+      if (!disposed && generation === pollGeneration) timer = setTimeout(poll, 700);
     }
   };
   form.onsubmit = (event) => {
@@ -4802,8 +5166,8 @@ var Lifetime = class {
 };
 
 // client/compatibility.js
-var supportedVersion = "0.2.2-rc.1";
-var supportedHostVersions = [supportedVersion, "0.2.2-rc.3"];
+var supportedVersion = "0.3.0-rc.2";
+var supportedHostVersions = [supportedVersion];
 function assertCompatible(ctx, runtime, version) {
   if (!supportedHostVersions.includes(version)) throw new Error(`\u8FDC\u7A0B\u673A\u5668\u63D2\u4EF6\u9002\u914D DSH ${supportedHostVersions.join("\u3001")}\uFF0C\u5F53\u524D\u7248\u672C\u4E3A ${version}`);
   const required = {
@@ -5936,6 +6300,13 @@ function createPlugin(runtime) {
         border:1px solid var(--dsw-alias-border-l1,#888);background:transparent;color:inherit;font:inherit}
       [${MARK}="hostManager"] button{font:inherit;color:inherit;background:transparent;border:1px solid var(--dsw-alias-border-l1,#888);border-radius:6px;padding:5px 8px;cursor:pointer}
       [${MARK}="hostManager"] button:disabled{opacity:.5;cursor:default}
+      [${MARK}="hostManagerHeader"]{display:flex;align-items:center;justify-content:space-between;gap:12px}
+      [${MARK}="hostManagerHeader"] h3{margin:0}
+      [${MARK}="hostManager"] [${MARK}="hostManagerClose"]{display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:4px;border:0;border-radius:6px;color:var(--dsw-alias-label-secondary,#888)}
+      [${MARK}="hostManager"] [${MARK}="hostManagerClose"]:hover{background:var(--dsw-alias-bg-hover,rgba(128,128,128,.15));color:var(--dsw-alias-label-primary,#eee)}
+      [${MARK}="hostManagerClose"]:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+      [${MARK}="hostConnectionStatus"]{font-size:11px;color:var(--dsw-alias-label-tertiary,#888)}
+      [${MARK}="hostConnectionStatus"][data-state="failed"]{color:var(--dsw-alias-state-error-primary,#c92a2a)}
       [${MARK}="hostManagerStatus"]{margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere}
       [${MARK}="hostManagerStatus"][data-error="true"]{color:var(--dsw-alias-state-error-primary,#c92a2a)}
     `;
@@ -7240,7 +7611,7 @@ function createPlugin(runtime) {
   window.__DSH_REMOTE_HOSTS__ = { start, stop, snapshot, render, refresh: load };
   const plugin = {
     name: "dsh-remote-hosts",
-    inject: ["sessions", "uiWorkspace", "remote", "remote.session", "fileUpload", "typert", "modelDirectories", "remoteAccess", "uiSession", "workspaces", "slots"],
+    inject: ["sessions", "uiWorkspace", "remote", "remote.session", "fileUpload", "typert", "modelDirectories", "remoteAccess", "uiSession", "uiSession.sessionStatus", "workspaces", "slots"],
     apply(ctx) {
       ctx.effect(() => {
         start(ctx);

@@ -4,10 +4,10 @@
 
 ## 安装发布包
 
-要求本地 DSH `0.2.2-rc.1` 或 `0.2.2-rc.3`、Node.js ≥`24.9.0` 和系统 OpenSSH。在 DSH 插件管理界面添加：
+要求本地 DSH `0.3.0-rc.2`、Node.js ≥`24.9.0` 和系统 OpenSSH。在 DSH 插件管理界面添加：
 
 ```text
-https://github.com/Castleeee/dsh-remote-hosts/releases/download/v0.0.3/dsh-remote-hosts-0.0.3.tgz
+https://github.com/Castleeee/dsh-remote-hosts/releases/download/v0.0.5/dsh-remote-hosts-0.0.5.tgz
 ```
 
 也可以在 [Releases](https://github.com/Castleeee/dsh-remote-hosts/releases) 下载 `.tgz` 文件和 `SHA256SUMS`，核对校验值后安装本地文件。安装包包含已构建的客户端，运行依赖由包管理器安装。Desktop profile 通过桌面应用的插件管理界面操作。
@@ -24,7 +24,7 @@ npm test
 npm run pack:release
 ```
 
-插件包中的 `client/client.js` 是构建产物。修改客户端源码后重新构建；安装 `dist-pack/dsh-remote-hosts-0.0.3.tgz`。`SHA256SUMS` 和对应发布说明也保存在该目录。
+插件包中的 `client/client.js` 是构建产物。修改客户端源码后重新构建；安装 `dist-pack/dsh-remote-hosts-0.0.5.tgz`。`SHA256SUMS` 和对应发布说明也保存在该目录。
 
 ## 安装到目标 profile
 

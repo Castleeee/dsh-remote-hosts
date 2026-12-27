@@ -10,8 +10,24 @@ export function openSshManager({ gateway, mark, close, connected }) {
   panel.setAttribute('role','dialog')
   panel.setAttribute('aria-modal','true')
   panel.setAttribute('aria-label','远程机器管理')
-  const dismiss = element('button','×','close')
+  const header = element('div','','hostManagerHeader')
+  const dismiss = element('button','','hostManagerClose')
+  dismiss.type = 'button'
   dismiss.setAttribute('aria-label','关闭机器管理')
+  const icon = document.createElementNS('http://www.w3.org/2000/svg','svg')
+  icon.setAttribute('viewBox','0 0 24 24')
+  icon.setAttribute('width','20')
+  icon.setAttribute('height','20')
+  icon.setAttribute('aria-hidden','true')
+  const cross = document.createElementNS('http://www.w3.org/2000/svg','path')
+  cross.setAttribute('d','M6 6l12 12M18 6L6 18')
+  cross.setAttribute('fill','none')
+  cross.setAttribute('stroke','currentColor')
+  cross.setAttribute('stroke-width','1.5')
+  cross.setAttribute('stroke-linecap','round')
+  icon.append(cross)
+  dismiss.append(icon)
+  header.append(element('h3','远程机器管理'),dismiss)
   dismiss.onclick = close
   const description = element('p','读取 SSH 配置，与 VS Code 共用机器和连接选项。','muted')
   const path = element('div','','hostManagerSubhead')
@@ -52,7 +68,7 @@ export function openSshManager({ gateway, mark, close, connected }) {
   decline.type = 'button'
   installation.append(installationTitle,installationDetails,installationPath,backgroundHint,approve,decline)
   form.append(input,add,refresh)
-  panel.append(dismiss,element('h3','远程机器管理'),description,path,status,list,form,challenge,installation)
+  panel.append(header,description,path,status,list,form,challenge,installation)
   backdrop.append(panel)
   backdrop.onclick = event => {if (event.target === backdrop) close()}
   backdrop.onkeydown = event => {
@@ -72,6 +88,7 @@ export function openSshManager({ gateway, mark, close, connected }) {
   let installationId
   let installationDecision
   let lastHosts = ''
+  let pollGeneration = 0
   let completed = new Set()
   const phases = {checking:'检查中…','awaiting-installation':'等待确认','awaiting-url':'等待认证地址',installing:'安装中…',preparing:'启动中…',connecting:'连接中…',cancelling:'取消中…'}
   const request = async payload => {
@@ -94,10 +111,11 @@ export function openSshManager({ gateway, mark, close, connected }) {
   }
   const poll = async () => {
     if (disposed) return
+    const generation = ++pollGeneration
     clearTimeout(timer)
     try {
       const data = await request()
-      if (disposed) return
+      if (disposed || generation !== pollGeneration) return
       path.textContent = data.configFile
       const hostKey = JSON.stringify([data.hosts,data.operations.map(op => [op.id,op.alias,op.phase])])
       if (lastHosts !== hostKey) {
@@ -113,10 +131,36 @@ export function openSshManager({ gateway, mark, close, connected }) {
           actions.className = 'actions'
           const button = element('button','连接')
           const operation = data.operations.findLast(op => op.alias === host.alias)
+          const busy = Boolean(phases[operation?.phase])
+          const connectionState = busy ? operation.phase : host.connection?.state ?? (operation?.phase === 'failed' ? 'failed' : 'disconnected')
+          const connection = element('span',phases[connectionState] || {connected:'已连接',failed:'连接失败',disconnected:'未连接'}[connectionState],'hostConnectionStatus')
+          connection.dataset.state = connectionState
+          connection.title = host.connection?.error || operation?.error || ''
           button.disabled = Boolean(phases[operation?.phase])
-          button.textContent = phases[operation?.phase] || (operation?.phase === 'ready' ? '重新连接' : '连接')
+          button.textContent = phases[operation?.phase] || (host.connection || ['ready','failed'].includes(operation?.phase) ? '重新连接' : '连接')
           button.onclick = () => perform(() => connect(host.alias))
           actions.append(button)
+          if (!busy && (host.connection || operation?.phase === 'failed')) {
+            const disconnect = element('button','断开连接')
+            disconnect.type = 'button'
+            disconnect.onclick = () => perform(async () => {
+              disconnect.disabled = true
+              button.disabled = true
+              ++pollGeneration
+              clearTimeout(timer)
+              try {
+                await request({action:'disconnect',alias:host.alias})
+                active = undefined
+                status.dataset.error = 'false'
+                status.textContent = `已断开 ${host.alias}`
+                challenge.hidden = true
+                installation.hidden = true
+                lastHosts = ''
+                await connected()
+              } finally {lastHosts='';await poll()}
+            })
+            actions.prepend(disconnect)
+          }
           if (operation?.phase === 'installing') {
             const cancelInstall = element('button','×')
             cancelInstall.type = 'button'
@@ -129,7 +173,7 @@ export function openSshManager({ gateway, mark, close, connected }) {
             })
             actions.append(cancelInstall)
           }
-          row.append(label,meta,actions)
+          row.append(label,connection,meta,actions)
           list.append(row)
         }
         if (!data.hosts.length) list.append(element('p','SSH 配置中还没有机器。','muted'))
@@ -174,13 +218,17 @@ export function openSshManager({ gateway, mark, close, connected }) {
         if (operation.phase === 'connecting') status.textContent=`正在连接 ${operation.alias}…`
         if (operation.phase === 'ready' && !completed.has(operation.id)) {
           completed.add(operation.id)
-          status.textContent=`已连接 ${operation.alias}`
           await connected()
+        }
+        if (operation.phase === 'ready') {
+          const current = data.hosts.find(host => host.alias === operation.alias)?.connection
+          status.dataset.error = String(current?.state === 'failed')
+          status.textContent = current?.state === 'connected' ? `已连接 ${operation.alias}` : current?.state === 'failed' ? `${operation.alias} 连接失败${current.error ? `：${current.error}` : ''}` : current ? `正在连接 ${operation.alias}…` : `已断开 ${operation.alias}`
         }
         if (operation.phase === 'failed' || operation.phase === 'cancelled') {status.dataset.error='true';status.textContent=operation.error || '连接已取消'}
       }
-    } catch(error) {status.textContent=error.message;status.dataset.error='true'}
-    finally {if (!disposed) timer=setTimeout(poll,700)}
+    } catch(error) {if (generation === pollGeneration) {status.textContent=error.message;status.dataset.error='true'}}
+    finally {if (!disposed && generation === pollGeneration) timer=setTimeout(poll,700)}
   }
   form.onsubmit = event => {
     event.preventDefault()

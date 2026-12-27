@@ -176,6 +176,13 @@ export default function createPlugin(runtime) {
         border:1px solid var(--dsw-alias-border-l1,#888);background:transparent;color:inherit;font:inherit}
       [${MARK}="hostManager"] button{font:inherit;color:inherit;background:transparent;border:1px solid var(--dsw-alias-border-l1,#888);border-radius:6px;padding:5px 8px;cursor:pointer}
       [${MARK}="hostManager"] button:disabled{opacity:.5;cursor:default}
+      [${MARK}="hostManagerHeader"]{display:flex;align-items:center;justify-content:space-between;gap:12px}
+      [${MARK}="hostManagerHeader"] h3{margin:0}
+      [${MARK}="hostManager"] [${MARK}="hostManagerClose"]{display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:4px;border:0;border-radius:6px;color:var(--dsw-alias-label-secondary,#888)}
+      [${MARK}="hostManager"] [${MARK}="hostManagerClose"]:hover{background:var(--dsw-alias-bg-hover,rgba(128,128,128,.15));color:var(--dsw-alias-label-primary,#eee)}
+      [${MARK}="hostManagerClose"]:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+      [${MARK}="hostConnectionStatus"]{font-size:11px;color:var(--dsw-alias-label-tertiary,#888)}
+      [${MARK}="hostConnectionStatus"][data-state="failed"]{color:var(--dsw-alias-state-error-primary,#c92a2a)}
       [${MARK}="hostManagerStatus"]{margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere}
       [${MARK}="hostManagerStatus"][data-error="true"]{color:var(--dsw-alias-state-error-primary,#c92a2a)}
     `
@@ -1460,7 +1467,7 @@ export default function createPlugin(runtime) {
   // Plugin entry. The Client loader calls apply(ctx) after mounting the bundle.
   const plugin = {
     name: 'dsh-remote-hosts',
-    inject: ['sessions', 'uiWorkspace', 'remote', 'remote.session', 'fileUpload', 'typert', 'modelDirectories', 'remoteAccess', 'uiSession', 'workspaces', 'slots'],
+    inject: ['sessions', 'uiWorkspace', 'remote', 'remote.session', 'fileUpload', 'typert', 'modelDirectories', 'remoteAccess', 'uiSession', 'uiSession.sessionStatus', 'workspaces', 'slots'],
     apply(ctx) {
       ctx.effect(() => { start(ctx); return stop }, 'remote-hosts: injection')
     },

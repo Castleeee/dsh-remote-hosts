@@ -2,12 +2,13 @@
 
 在本地 DSH 中管理 SSH 机器、远程工作区和会话，使用 DSH 原生聊天界面。远端运行官方 DSH，无需安装本插件。
 
-本机适配 DSH `0.2.2-rc.1`、`0.2.2-rc.3`，远端验收版本为 `0.2.2-rc.1`。真实远端的成功回复、流式结算、运行中停止、队列、审批和问题交互已通过 lab 验收，详见 [PROGRESS.md](./PROGRESS.md)。
+本机适配 DSH `0.3.0-rc.2`，远端验收版本为 `0.2.2-rc.1`。真实远端的成功回复、流式结算、运行中停止、队列、审批和问题交互已通过 lab 验收，详见 [PROGRESS.md](./PROGRESS.md)。
 
 ## 使用
 
-1. 在本地 DSH 的插件管理器中安装 `https://github.com/Castleeee/dsh-remote-hosts/releases/download/v0.0.3/dsh-remote-hosts-0.0.3.tgz`，重启目标 profile。也可以从 [Releases](https://github.com/Castleeee/dsh-remote-hosts/releases) 下载 `.tgz` 文件安装。
+1. 在本地 DSH 的插件管理器中安装 `https://github.com/Castleeee/dsh-remote-hosts/releases/download/v0.0.5/dsh-remote-hosts-0.0.5.tgz`，重启目标 profile。也可以从 [Releases](https://github.com/Castleeee/dsh-remote-hosts/releases) 下载 `.tgz` 文件安装。
 2. 打开侧栏“机器管理”，直接选择 `~/.ssh/config` 中的机器连接。
+   管理窗口显示当前连接状态。连接失败时可以重新连接，或断开并从侧栏移除；断开会保留 SSH 配置，稍后仍可连接。
 3. 添加新机器时输入 `ssh root@host -p 22` 或 `root@host -p22`。配置写入同一 SSH 文件，VS Code 可以直接使用。
 4. SSH 需要密码、密钥口令或主机指纹确认时，界面才显示认证输入。密码不保存。
 5. 连接时先通过 SSH 检查远端环境。需要安装时显示内容、版本和目录，点击“安装并连接”后才执行；尚未确认时拒绝或关闭窗口会结束本次连接。安装阶段显示“安装中…”及取消安装的 `×` 按钮；确认后关闭窗口会继续在后台执行，重新打开可查看进度或取消。安装完成后取得认证信息并分配转发端口。展开机器标题，在工作区下面打开或新建会话。机器旁边的 `+` 创建远程工作区，工作区旁边的按钮创建会话。
@@ -76,6 +77,8 @@ Chrome 路径可通过 `CHROME_PATH` 指定。`DSH_HISTORY_SESSION` 可指定第
 `npm test` 验证真实 HTTP/WS 来源限制、非法机器参数、占用端口、配置持久化和进程归属；`test:integration` 验证原生空会话输入框、模型目录隔离、命令、取消请求、附件上传、本地回归、引用释放及禁用/重新启用。
 
 `test:sidebar` 验证原生行的字号、尺寸、水平位置、折叠、选择、本地消息及远程切换；`test:hosts` 验证真实配置列表、单命令输入与 SSH 连接。`test:password` 在测试机创建专用用户及独立 loopback sshd，验证主机指纹、错误密码重试、真实 DSH 转发和取消，结束后清理专用用户与服务。
+
+`npm run test:host-state` 启动桌面应用内置的官方 DSH，使用独立 profile 和实际端口冲突验证连接失败、重新连接、断开后侧栏移除、刷新后的状态以及右上角关闭按钮。默认使用 macOS 的 DeepSeek Harness 与 Chrome；可以通过 `DSH_ELECTRON_PATH`、`DSH_CLI_PATH` 和 `CHROME_PATH` 指定安装位置。
 
 `test:sidebar-status` 使用真实远端模型、前台命令、问题和审批，验证动画转圈、后台完成提醒、打开后的已读清除、待回复／审批黄点、会话切换及处理后恢复，并检查停用清理。
 

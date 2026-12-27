@@ -1467,7 +1467,7 @@ export default function createPlugin(runtime) {
   // Plugin entry. The Client loader calls apply(ctx) after mounting the bundle.
   const plugin = {
     name: 'dsh-remote-hosts',
-    inject: ['sessions', 'uiWorkspace', 'remote', 'remote.session', 'fileUpload', 'typert', 'modelDirectories', 'remoteAccess', 'uiSession', 'uiSession.sessionStatus', 'workspaces', 'slots'],
+    inject: ['sessions', 'uiWorkspace', 'remote', 'remote:session', 'fileUpload', 'typert', 'modelDirectories', 'remoteAccess', 'uiSession', 'uiSession:sessionStatus', 'workspaces', 'slots'],
     apply(ctx) {
       ctx.effect(() => { start(ctx); return stop }, 'remote-hosts: injection')
     },

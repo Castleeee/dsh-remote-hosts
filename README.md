@@ -2,11 +2,11 @@
 
 在本地 DSH 中管理 SSH 机器、远程工作区和会话，使用 DSH 原生聊天界面。远端运行官方 DSH，无需安装本插件。
 
-本机适配 DSH `0.3.0-rc.2`，远端验收版本为 `0.2.2-rc.1`。真实远端的成功回复、流式结算、运行中停止、队列、审批和问题交互已通过 lab 验收，详见 [PROGRESS.md](./PROGRESS.md)。
+本机适配 DSH `0.4.0-rc.1`，远端验收版本为 `0.2.2-rc.1`。真实远端的成功回复、流式结算、运行中停止、队列、审批和问题交互已通过 lab 验收，详见 [PROGRESS.md](./PROGRESS.md)。
 
 ## 使用
 
-1. 在本地 DSH 的插件管理器中安装 `https://github.com/Castleeee/dsh-remote-hosts/releases/download/v0.0.5/dsh-remote-hosts-0.0.5.tgz`，重启目标 profile。也可以从 [Releases](https://github.com/Castleeee/dsh-remote-hosts/releases) 下载 `.tgz` 文件安装。
+1. 在本地 DSH 的插件管理器中安装 `https://github.com/Castleeee/dsh-remote-hosts/releases/download/v0.0.6/dsh-remote-hosts-0.0.6.tgz`，重启目标 profile。也可以从 [Releases](https://github.com/Castleeee/dsh-remote-hosts/releases) 下载 `.tgz` 文件安装。
 2. 打开侧栏“机器管理”，直接选择 `~/.ssh/config` 中的机器连接。
    管理窗口显示当前连接状态。连接失败时可以重新连接，或断开并从侧栏移除；断开会保留 SSH 配置，稍后仍可连接。
 3. 添加新机器时输入 `ssh root@host -p 22` 或 `root@host -p22`。配置写入同一 SSH 文件，VS Code 可以直接使用。

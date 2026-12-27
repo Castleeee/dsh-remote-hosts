@@ -66,6 +66,7 @@ var KNOWN_SESSION_EVENT_TYPES = /* @__PURE__ */ new Set([
   "compaction/summary",
   "deliverables/presented",
   "developer/message",
+  "environment/change",
   "feedback/message-delete",
   "feedback/message-put",
   "feedback/record",
@@ -2485,6 +2486,7 @@ var SessionEventStream = class extends RemoteJournalStream {
           type: "opened",
           cursor: frame.cursor,
           page: {
+            header: frame.header,
             records: frame.records,
             hasMore: frame.hasMore,
             projections: frame.projections,
@@ -2514,7 +2516,7 @@ var SessionEventStream = class extends RemoteJournalStream {
       this.buffered.records = buffered.slice(0, start);
       return { records: buffered.slice(start), hasMore: start > 0 || this.buffered.hostHasMore };
     }
-    const result = await this.remote.session.page({ address: this.address, throughSeq, ...request }, signal);
+    const result = await this.remote.session.events({ address: this.address, throughSeq, ...request }, signal);
     if (!result.ok)
       throw result.error;
     for (const record of result.value.records)
@@ -2644,6 +2646,27 @@ var MutableSessionEventSource = class {
     (0, import_dsh_client_store.notifySubscribers)(this.listeners, "[session-controller] event feed");
   }
 };
+
+// node_modules/@deepseek-ai/dsh-util-workspace-path/lib/index.js
+function resolveWorkingDirectory(projected, fallback) {
+  return typeof projected === "string" ? projected : fallback;
+}
+
+// node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/sessions/directories.js
+function sessionDirectory(session) {
+  return resolveWorkingDirectory(session.projections.faceOf("workingDirectory").getSnapshot(), session.getSnapshot().cwd);
+}
+function isWorkingDirectoryHost(value) {
+  if (typeof value !== "object" || value === null)
+    return false;
+  const id = Reflect.get(value, "id");
+  const cwd = Reflect.get(value, "cwd");
+  return typeof id === "string" && id.length > 0 && typeof cwd === "string";
+}
+function executionDirectory(session) {
+  const host = session.projections.faceOf("workingDirectoryHost").getSnapshot();
+  return isWorkingDirectoryHost(host) ? host.cwd : session.workingDirectory();
+}
 
 // node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/sessions/notifier.js
 var import_dsh_client_store2 = require("@deepseek-ai/dsh-client-store");
@@ -3312,21 +3335,13 @@ var Session = class {
   /** Owns the addressed page/follow lifecycle while this Session is open. */
   events;
   /**
-   * Per-session projection value store (push model; see the session-projection
-   * subsystem page, docs/subsystems/session-projection.md): finished whole
-   * values computed on the Host, seeded by the tail page's
-   * projections block and updated by Session Controller control frames;
-   * Host-sequenced writes merge under higher-seq-wins and cached list blocks
-   * yield to them (projection-store.ts). Keys are read via `projections.faceOf(key)`
-   * (the useProjection resolution face); the conversation snapshot never
-   * carries projection values, and no client-side domain folding exists.
-   * Manager-owned when constructed through SessionManager (frames route and
-   * the store outlives instantiation, the title-snapshot precedent); a bare
-   * construction gets a private store.
+   * Host projections for this Session ID. Managed values survive replacement of the Session object.
+   * @see [Session projections](../../../../../../docs/subsystems/session-projection.md)
    */
   projections;
   /** Contiguous history and live tail consumed by Conversation assembly. */
   eventSource = new MutableSessionEventSource();
+  cwd;
   snapshotCache;
   notifier;
   /**
@@ -3497,6 +3512,10 @@ var Session = class {
   /** Apply one operation to a still-pending queue occurrence. */
   async updateQueue(itemId, action) {
     return this.remote.session.updateQueue({ sessionId: this.sessionId, itemId, action });
+  }
+  /** Wake an idle Agent to consume already-pending queued messages in original order. */
+  async resumeQueue() {
+    return this.remote.session.resumeQueue({ sessionId: this.sessionId });
   }
   /**
    * Stop the active turn while the Host preserves pending inbox work; failures
@@ -3729,6 +3748,12 @@ var Session = class {
     this.notifier.markDirty();
     await this.open();
   }
+  workingDirectory() {
+    return sessionDirectory(this);
+  }
+  executionWorkingDirectory() {
+    return executionDirectory(this);
+  }
   // ---- Subscription API (useSyncExternalStore direct wiring) ----
   /**
    * uSES subscription entry.
@@ -3747,6 +3772,17 @@ var Session = class {
     return this.snapshotCache;
   }
   // ---- Manager-only entry points (@internal; never called by the UI) ----
+  /**
+   * Record the header directory that a catalog row or the follow opening supplies.
+   * Both carry the same header field, so the latest known value replaces the earlier one.
+   * @param cwd - Original project directory; undefined keeps the recorded value.
+   */
+  handleDirectory(cwd) {
+    if (cwd === void 0 || this.cwd === cwd)
+      return;
+    this.cwd = cwd;
+    this.notifier.markDirty();
+  }
   /**
    * Running-bit relay from the host stream (list entry and snapshot stay consistent).
    * @param running - the new running state.
@@ -3911,6 +3947,7 @@ var Session = class {
   acceptEventChange(change) {
     switch (change.type) {
       case "replace":
+        this.handleDirectory(change.page.header?.cwd);
         this.installWindow(change.entries, change.hasMore, change.page.projections === void 0 ? void 0 : projectionsBaseline(change.page.projections), change.page.assistantStream);
         return;
       case "prepend":
@@ -4165,6 +4202,7 @@ var Session = class {
     const identity = this.projections.values().subagent;
     return {
       sessionId: this.sessionId,
+      ...this.cwd === void 0 ? {} : { cwd: this.cwd },
       pendingSubmissions: this.acceptedSubmissions,
       running: this.running,
       subagent: this.address === void 0 ? null : {
@@ -5166,7 +5204,7 @@ var Lifetime = class {
 };
 
 // client/compatibility.js
-var supportedVersion = "0.3.0-rc.2";
+var supportedVersion = "0.4.0-rc.1";
 var supportedHostVersions = [supportedVersion];
 function assertCompatible(ctx, runtime, version) {
   if (!supportedHostVersions.includes(version)) throw new Error(`\u8FDC\u7A0B\u673A\u5668\u63D2\u4EF6\u9002\u914D DSH ${supportedHostVersions.join("\u3001")}\uFF0C\u5F53\u524D\u7248\u672C\u4E3A ${version}`);
@@ -7611,7 +7649,7 @@ function createPlugin(runtime) {
   window.__DSH_REMOTE_HOSTS__ = { start, stop, snapshot, render, refresh: load };
   const plugin = {
     name: "dsh-remote-hosts",
-    inject: ["sessions", "uiWorkspace", "remote", "remote.session", "fileUpload", "typert", "modelDirectories", "remoteAccess", "uiSession", "uiSession.sessionStatus", "workspaces", "slots"],
+    inject: ["sessions", "uiWorkspace", "remote", "remote:session", "fileUpload", "typert", "modelDirectories", "remoteAccess", "uiSession", "uiSession:sessionStatus", "workspaces", "slots"],
     apply(ctx) {
       ctx.effect(() => {
         start(ctx);

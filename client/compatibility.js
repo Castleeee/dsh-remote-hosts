@@ -1,4 +1,4 @@
-export const supportedVersion = '0.3.0-rc.2'
+export const supportedVersion = '0.4.0-rc.1'
 export const supportedHostVersions = [supportedVersion]
 
 export function assertCompatible(ctx, runtime, version) {

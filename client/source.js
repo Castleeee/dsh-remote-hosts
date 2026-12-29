@@ -167,11 +167,11 @@ export default function createPlugin(runtime) {
       [${MARK}="sshCommand"],[${MARK}="sshChallenge"]{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
       [${MARK}="sshChallenge"][hidden]{display:none}
       [${MARK}="sshChallenge"] label{flex-basis:100%;white-space:pre-wrap;overflow-wrap:anywhere}
-      [${MARK}="installConfirmation"]{margin-top:12px;padding:12px;border:1px solid var(--dsw-alias-border-l1,#444);border-radius:8px}
-      [${MARK}="installConfirmation"][hidden]{display:none}
-      [${MARK}="installConfirmation"] h4{margin:0 0 8px;font:inherit;font-weight:600}
-      [${MARK}="installConfirmation"] p{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
-      [${MARK}="installConfirmation"] button+button{margin-left:8px}
+      [${MARK}="installConfirmation"],[${MARK}="upgradeConfirmation"]{margin-top:12px;padding:12px;border:1px solid var(--dsw-alias-border-l1,#444);border-radius:8px}
+      [${MARK}="installConfirmation"][hidden],[${MARK}="upgradeConfirmation"][hidden]{display:none}
+      [${MARK}="installConfirmation"] h4,[${MARK}="upgradeConfirmation"] h4{margin:0 0 8px;font:inherit;font-weight:600}
+      [${MARK}="installConfirmation"] p,[${MARK}="upgradeConfirmation"] p{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
+      [${MARK}="installConfirmation"] button+button,[${MARK}="upgradeConfirmation"] button+button{margin-left:8px}
       [${MARK}="hostManager"] input{flex:1;min-width:120px;box-sizing:border-box;padding:7px 10px;border-radius:8px;
         border:1px solid var(--dsw-alias-border-l1,#888);background:transparent;color:inherit;font:inherit}
       [${MARK}="hostManager"] button{font:inherit;color:inherit;background:transparent;border:1px solid var(--dsw-alias-border-l1,#888);border-radius:6px;padding:5px 8px;cursor:pointer}
@@ -183,6 +183,7 @@ export default function createPlugin(runtime) {
       [${MARK}="hostManagerClose"]:focus-visible{outline:2px solid currentColor;outline-offset:2px}
       [${MARK}="hostConnectionStatus"]{font-size:11px;color:var(--dsw-alias-label-tertiary,#888)}
       [${MARK}="hostConnectionStatus"][data-state="failed"]{color:var(--dsw-alias-state-error-primary,#c92a2a)}
+      [${MARK}="hostConnectionStatus"][data-state="outdated"]{color:var(--dsw-alias-state-warning-primary,#b7791f)}
       [${MARK}="hostManagerStatus"]{margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere}
       [${MARK}="hostManagerStatus"][data-error="true"]{color:var(--dsw-alias-state-error-primary,#c92a2a)}
     `

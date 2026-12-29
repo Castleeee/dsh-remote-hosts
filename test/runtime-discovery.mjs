@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { readFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { createGateway } from '../lib/gateway.js'
+import { REMOTE_DSH_VERSION } from '../lib/version.js'
 
 const alias = process.env.DSH_TEST_SSH_ALIAS ?? 'jack-dirty-linux'
 const source = await readFile(new URL('../lib/bootstrap.sh',import.meta.url),'utf8')
@@ -28,6 +29,7 @@ try {
   assert.equal(before.installDsh,false)
   assert.equal(before.installNode,false)
   assert.equal(before.discovery.runningDsh,true)
+  assert.equal(before.discovery.runtime.version, REMOTE_DSH_VERSION, 'This existing-service reuse test requires a remote DSH at the target version; older versions enter the upgrade confirmation flow')
   const service = before.discovery.services.find(service=>service.port===known.remotePort)
   assert(service,'The existing service must be discovered')
   assert(!service.executable.includes('/.local/share/dsh-remote-hosts/'))

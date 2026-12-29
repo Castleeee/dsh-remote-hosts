@@ -1,6 +1,6 @@
 # 原生会话适配
 
-本机适配版本为 DSH `0.2.2-rc.1`、`0.2.2-rc.3`，构建数据层和远端自动安装版本为 `0.2.2-rc.1`。仅修改插件自身源码及构建产物。
+本机适配版本为 DSH `0.4.0-rc.1`，构建数据层和远端自动安装、升级目标同为 `0.4.0-rc.1`。仅修改插件自身源码及构建产物。
 
 ## 官方数据层
 
@@ -14,7 +14,9 @@
 
 本地会话身份保留原值，远程身份为 `remote:<hostId>:<rawId>`。`sessions` 包装根据身份分发 `retain/using/retainInfo/binding/scope/sessionOf/retainAgentScope`，原有本地方法继续执行原生行为。`sessions.scopeOf` 使用官方实现，读取远端官方作用域携带的身份。
 
-首次准备远端时，`bootstrap.sh probe` 通过 SSH 只读检测 DSH 与 Node.js；缺少环境时，SSH 管理器等待一次安装确认。确认内容包括 DSH `0.2.2-rc.1` 与按需安装的 Node.js `24.20.0`；已有符合要求的 Node.js 和 NVM 安装直接复用。`prepare` 仅允许安装本次已确认的内容；确认前拒绝或关闭窗口终止连接。确认后操作由 Host 持有，管理窗口发送 `dismiss` 时保留后台任务；重新打开读取已有操作，恢复安装进度和取消按钮。
+首次准备远端时，`bootstrap.sh probe` 通过 SSH 只读检测 DSH 与 Node.js；缺少环境时，SSH 管理器等待一次安装确认。确认内容包括 DSH `0.4.0-rc.1` 与按需安装的 Node.js `24.20.0`；已有符合要求的 Node.js 和 NVM 安装直接复用。`prepare` 仅允许安装本次已确认的内容；确认前拒绝或关闭窗口终止连接。确认后操作由 Host 持有，管理窗口发送 `dismiss` 时保留后台任务；重新打开读取已有操作，恢复安装进度和取消按钮。
+
+已有 DSH 低于目标版本时，`probe` 返回运行服务、安装目录、`DSH_HOME` 和 Node/npm 就绪状态，SSH 管理器等待一次升级确认。只有用户确认后，`upgrade-download` 才在 `~/.local/share/dsh-remote-hosts/upgrade-<id>` 暂存官方目标版本；下载完成前旧服务和旧安装保持不变。`upgrade-switch` 只停止位于插件管理 `app` 目录的单个旧服务，将新版本切换到 `app`，用原 `DSH_HOME` 启动并验证认证地址；失败时尝试恢复旧安装和旧服务。多个运行服务、非插件托管的运行服务以及缺少兼容 Node.js/npm 时直接说明原因，不执行升级。gateway 还会在认证后读取远端启动页的 `__DSH_BOOT__.release.version`，向管理窗口报告已保存连接的版本和“版本过旧”状态。
 
 准备步骤通过 `bootstrap-runner.sh` 执行，SSH 标准输入作为控制通道。取消或 Host 停止时关闭控制通道，远端监督进程停止本次准备进程及其子进程并清理对应安装目录；任务完成时释放监督进程。完整的 Node.js 和 DSH 安装移动到正式目录后才启动服务和建立连接。
 
@@ -52,7 +54,7 @@
 | 新会话菜单 | conversation.hero.agentPreset 的 AgentPresetSeat、conversation.session.header.actions 的 AgentPresetLabel、conversation.hero.workspace 的 WorkspacePicker，以及 directoryFlow 的 NativeDirectoryFlow/BrowseDirectoryFlow |
 | 侧栏 | 工作区树 DOM 锚点、CSS 类名片段、sidebar.workspaces 的 WorkspaceBrowser 与 StoredEntry.inject |
 
-构建检查官方内部依赖的版本；插件包的 `engines.dsh` 声明支持的本机版本，客户端启用前检查 DSH release 和必要能力。`supportedVersion` 指定构建数据层版本，`supportedHostVersions` 指定验收过的本机版本。远端已有服务目前没有完整版本协商，连接不会自动升级已有环境；自动安装固定版本也不能代替对已有远端服务的版本检查。
+构建检查官方内部依赖的版本；插件包的 `engines.dsh` 声明支持的本机版本，客户端启用前检查 DSH release 和必要能力。`supportedVersion` 指定构建数据层版本，`supportedHostVersions` 指定验收过的本机版本。远端通过 `lib/version.js` 的目标版本、连接前 `bootstrap.sh probe` 读取的安装版本，以及 gateway 从远端启动页读取的版本进行检查；低于目标版本必须先经过用户确认才能升级。版本比较不是完整的协议能力协商，高于目标或无法识别的版本不会自动处理。
 
 插件停止时，先退出远程主会话、移除会话来源，再按归属恢复原方法的属性描述符，释放流、Context 和临时列表行。其他插件后来添加的包装得到保留；旧包装失效后直接调用原方法。初始化中途失败使用同一清理流程。机器配置保留。
 

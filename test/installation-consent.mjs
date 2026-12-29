@@ -8,6 +8,7 @@ import net from 'node:net'
 import { quote } from 'shell-quote'
 import { chromium } from 'playwright-core'
 import { createGateway } from '../lib/gateway.js'
+import { REMOTE_DSH_VERSION } from '../lib/version.js'
 
 const execute = promisify(execFile)
 const root = new URL('../.verification/', import.meta.url)
@@ -94,12 +95,13 @@ try {
   let confirmation = page.getByRole('group', { name:'安装确认' })
   const connect = () => page.getByRole('button', { name:'连接',exact:true }).click()
   if (process.env.DSH_TEST_EXISTING_NODE) {
+    assert(process.env.DSH_TEST_EXISTING_APP, 'Set DSH_TEST_EXISTING_APP to a remote official DSH at the target version')
     await ssh(quote(['mkdir','-p',base,`${home}/.nvm/versions/node`]))
-    await ssh(quote(['cp','-a',process.env.DSH_TEST_EXISTING_APP ?? '/root/dsh-test/app',`${base}/app`]))
+    await ssh(quote(['cp','-a',process.env.DSH_TEST_EXISTING_APP,`${base}/app`]))
     await ssh(quote(['cp','-a',process.env.DSH_TEST_EXISTING_NODE,`${home}/.nvm/versions/node/v24.20.0`]))
     await ssh(quote(['chown','-R',`${user}:${user}`,home]))
     const installed = JSON.parse(await ssh(quote(['cat',`${base}/app/node_modules/@deepseek-ai/dsh/package.json`])))
-    assert.equal(installed.version, '0.2.2-rc.1')
+    assert.equal(installed.version, REMOTE_DSH_VERSION)
     assert.equal((await ssh(quote([`${home}/.nvm/versions/node/v24.20.0/bin/node`,'-p','process.versions.node']))).trim(), '24.20.0')
     await connect()
     await page.getByRole('status').filter({ hasText:'已连接 installation-verification' }).waitFor({ timeout:120000 })
@@ -150,7 +152,7 @@ try {
   await connect()
   await confirmation.waitFor()
   const details = await confirmation.innerText()
-  assert(details.includes('DSH 0.2.2-rc.1'))
+  assert(details.includes(`DSH ${REMOTE_DSH_VERSION}`))
   assert(details.includes('Node.js 24.20.0'))
   assert(details.includes('通过 SSH 命令'))
   await ssh(`test ! -e ${quote([base])}`)
@@ -218,12 +220,12 @@ try {
   const nodeVersion = (await ssh(quote([`${base}/node/bin/node`,'-p','process.versions.node']))).trim()
   assert.equal(nodeVersion, '24.20.0')
   const installed = JSON.parse(await ssh(quote(['cat',`${base}/app/node_modules/@deepseek-ai/dsh/package.json`])))
-  assert.equal(installed.version, '0.2.2-rc.1')
+  assert.equal(installed.version, REMOTE_DSH_VERSION)
   const directories = await serviceDirectories()
   assert(directories.every(directory => directory === base), `DSH process directories: ${JSON.stringify(directories)}`)
   const response = await fetch(`${gatewayUrl}/host/${host.id}/api/session/list`, { method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({type:'client-request',rpcId:crypto.randomUUID(),method:'session/list',payload:{args:{_request:{}}}}) })
   assert.equal((await response.json()).result.ok, true)
-  console.log('PASS: immediate close after approval preserves installation; background Node.js 24.20.0 and official DSH 0.2.2-rc.1 installation completes and authenticates over SSH after reopening')
+  console.log(`PASS: immediate close after approval preserves installation; background Node.js 24.20.0 and official DSH ${REMOTE_DSH_VERSION} installation completes and authenticates over SSH after reopening`)
 
   await gateway.removeHost(host.id)
   await page.getByRole('button', { name:'重新连接',exact:true }).click()

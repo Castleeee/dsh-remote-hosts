@@ -2,16 +2,17 @@
 
 在本地 DSH 中管理 SSH 机器、远程工作区和会话，使用 DSH 原生聊天界面。远端运行官方 DSH，无需安装本插件。
 
-本机适配 DSH `0.4.0-rc.1`，远端验收版本为 `0.2.2-rc.1`。真实远端的成功回复、流式结算、运行中停止、队列、审批和问题交互已通过 lab 验收，详见 [PROGRESS.md](./PROGRESS.md)。
+本机适配 DSH `0.4.0-rc.1`，远端自动安装与升级目标同为 `0.4.0-rc.1`。不同版本的真实远端验收范围见 [PROGRESS.md](./PROGRESS.md)。
 
 ## 使用
 
-1. 在本地 DSH 的插件管理器中安装 `https://github.com/Castleeee/dsh-remote-hosts/releases/download/v0.0.6/dsh-remote-hosts-0.0.6.tgz`，重启目标 profile。也可以从 [Releases](https://github.com/Castleeee/dsh-remote-hosts/releases) 下载 `.tgz` 文件安装。
+1. 在本地 DSH 的插件管理器中安装 `https://github.com/Castleeee/dsh-remote-hosts/releases/download/v0.0.7/dsh-remote-hosts-0.0.7.tgz`，重启目标 profile。也可以从 [Releases](https://github.com/Castleeee/dsh-remote-hosts/releases) 下载 `.tgz` 文件安装。
 2. 打开侧栏“机器管理”，直接选择 `~/.ssh/config` 中的机器连接。
    管理窗口显示当前连接状态。连接失败时可以重新连接，或断开并从侧栏移除；断开会保留 SSH 配置，稍后仍可连接。
 3. 添加新机器时输入 `ssh root@host -p 22` 或 `root@host -p22`。配置写入同一 SSH 文件，VS Code 可以直接使用。
 4. SSH 需要密码、密钥口令或主机指纹确认时，界面才显示认证输入。密码不保存。
 5. 连接时先通过 SSH 检查远端环境。需要安装时显示内容、版本和目录，点击“安装并连接”后才执行；尚未确认时拒绝或关闭窗口会结束本次连接。安装阶段显示“安装中…”及取消安装的 `×` 按钮；确认后关闭窗口会继续在后台执行，重新打开可查看进度或取消。安装完成后取得认证信息并分配转发端口。展开机器标题，在工作区下面打开或新建会话。机器旁边的 `+` 创建远程工作区，工作区旁边的按钮创建会话。
+6. 连接时发现插件托管的远端 DSH 低于目标版本，先显示“升级确认”，列出当前版本、目标版本、程序目录和会保留的 `DSH_HOME`。点击“升级并连接”后才下载、停止旧服务、切换版本并重启；下载阶段可取消，关闭窗口后会继续在后台执行。点击“暂不升级”不会修改远端。升级需要远端可用的 Node.js ≥`24.9.0` 和 npm；检测到多个运行服务或非插件托管的运行服务时不会自动停止它们，会提示先手动处理。已连接但版本过旧的机器会标记“版本过旧”，并提供“升级远端”按钮。
 
 SSH 复用 `~/.ssh/config` 及 Include 文件，系统 OpenSSH 处理 Host、Match、IdentityFile、ProxyJump、端口和保活设置。插件不覆盖 `ServerAliveInterval`、`ServerAliveCountMax` 或 `ConnectTimeout`。读取列表不会连接其他机器；插件只管理自己创建的 SSH 进程。
 
@@ -21,7 +22,9 @@ SSH 复用 `~/.ssh/config` 及 Include 文件，系统 OpenSSH 处理 Host、Mat
 
 DSH 连接信息保存在 `$DSH_HOME/remote-hosts.json`，文件权限为 `0600`。管理接口不返回 token。SSH 密码只通过单次 SSH_ASKPASS 请求传给 OpenSSH。准备脚本检查 PATH、NVM、插件安装目录，以及 Linux 上同一用户、相同 HOME 的官方 DSH 进程，识别自定义安装目录和 DSH_HOME。已有 Web 服务直接通过 SSH 连接原端口，保留原进程、模型配置及会话；从插件保存的服务状态或进程的普通日志文件取得的认证信息会先验证。无法取得认证信息时，界面要求粘贴服务启动时显示的完整 URL；该地址只接受 loopback HTTP，连接成功后保存，下次直接复用。多个服务且没有已保存的服务信息时，通过该 URL 明确连接目标。
 
-已有 DSH `0.2.2-rc.1`、`0.2.2-rc.3` 可复用；检测到其他版本时明确报错，保持已有安装。已有运行服务不触发 Node.js 升级。需要启动服务时要求 Node.js ≥`24.9.0`，启动已有 DSH 不要求 npm。仅缺少 DSH 或启动所需的 Node.js 时显示安装确认：官方 DSH `0.2.2-rc.1`、Node.js `24.20.0` 和自带 npm 按需安装到 `~/.local/share/dsh-remote-hosts`。新安装使用 `DSH_HOME` 或默认 `~/.dsh`；系统已有安装保留。
+已有 DSH `0.4.0-rc.1` 可直接复用；更低的版本在连接前显示升级确认，拒绝或失效确认不会修改远端。确认升级后，插件把官方目标版本安装到 `~/.local/share/dsh-remote-hosts/app`；如有插件托管的单个运行服务，会先停止旧进程，切换版本后用原 `DSH_HOME` 重启，再连接新端口。升级失败时会尝试恢复旧版本和旧服务。高于插件适配版本或无法识别的版本明确报错，不会自动降级。已有运行服务不触发 Node.js 升级；升级远端 DSH 需要远端已有 Node.js ≥`24.9.0` 和 npm，缺少时提示先准备运行环境。
+
+需要启动服务时要求 Node.js ≥`24.9.0`，启动已有 DSH 不要求 npm。仅缺少 DSH 或启动所需的 Node.js 时显示安装确认：官方 DSH `0.4.0-rc.1`、Node.js `24.20.0` 和自带 npm 按需安装到 `~/.local/share/dsh-remote-hosts`。新安装使用 `DSH_HOME` 或默认 `~/.dsh`；系统已有安装保留，但升级时会替换插件自己的 `app` 目录。
 
 ## 实现
 
@@ -49,7 +52,7 @@ MutationObserver 观察侧栏内部和外层容器的直接子节点，原生结
 
 本地列表按内容高度排列，与 SSH 工作区共用滚动区域；折叠本地分组后，SSH 分组紧跟本地内容。停用插件时恢复原生列表滚动样式。
 
-原生会话适配还使用 `sessions` 的运行时包装、`uiSession` 的会话来源、模型目录对象和空来源生成方法。这些兼容点依赖上游内部结构，升级必须重新验证，详见 [B-INTEGRATION.md](./B-INTEGRATION.md)。本机版本通过 `engines.dsh`、客户端版本列表和能力检查限制；远端已有服务目前未做完整版本协商，不会自动升级已有环境。远端自动安装版本固定为 `0.2.2-rc.1`。
+原生会话适配还使用 `sessions` 的运行时包装、`uiSession` 的会话来源、模型目录对象和空来源生成方法。这些兼容点依赖上游内部结构，升级必须重新验证，详见 [B-INTEGRATION.md](./B-INTEGRATION.md)。本机版本通过 `engines.dsh`、客户端版本列表和能力检查限制。远端版本由两处检查：连接前的 SSH 探测读取已安装或运行中的 DSH `package.json`；gateway 在认证后读取远端启动页的 `__DSH_BOOT__.release.version`，用于已保存连接的“版本过旧”状态。两处都以 `lib/version.js` 的远端目标版本比较，低于目标时进入确认升级流程；这不是完整的协议能力协商。
 
 ## 构建与测试
 
@@ -104,11 +107,13 @@ Chrome 路径可通过 `CHROME_PATH` 指定。`DSH_HISTORY_SESSION` 可指定第
 
 `npm run test:installation` 在真实 SSH 机器创建专用用户和独立 sshd，验证检查环境、安装提示、拒绝、确认前关闭窗口、过期确认、后台安装与重新打开、取消实际下载进程，以及 Node.js 与 DSH 安装和真实连接，最后清理专用环境。
 
-`DSH_TEST_HOSTS_FILE='<已有服务的机器配置文件>' npm run test:runtime` 检查真实非交互 SSH 中的自定义安装与运行服务发现，验证认证地址输入、原端口和进程复用、真实会话查询、后续直接连接以及管理响应不含凭据。`DSH_TEST_SSH_ALIAS` 默认为 `jack-dirty-linux`。测试配置文件包含敏感凭据，请勿提交。
+`DSH_TEST_HOSTS_FILE='<已有服务的机器配置文件>' npm run test:runtime` 检查真实非交互 SSH 中的自定义安装与运行服务发现，验证认证地址输入、原端口和进程复用、真实会话查询、后续直接连接以及管理响应不含凭据。该场景要求现有服务为目标版本 `0.4.0-rc.1`；旧版会进入升级确认，不再直接复用。`DSH_TEST_SSH_ALIAS` 默认为 `jack-dirty-linux`。测试配置文件包含敏感凭据，请勿提交。
+
+`npm run test:upgrade` 在真实 SSH 主机创建专用用户、sshd 和独立旧版 DSH/HOME，验证升级确认、拒绝、失效确认、实际 npm 安装目标 DSH、保留 `DSH_HOME` 重启、重新连接和版本上报，最后清理专用环境。设置 `DSH_TEST_UPGRADE_SSH_ALIAS`（默认 `root@jack-dirty-linux`）、`DSH_TEST_UPGRADE_NODE`（远端 Node.js ≥`24.9.0` 目录）、`DSH_TEST_UPGRADE_OLD_APP`（默认 `/root/dsh-test/app`，须为旧版官方 DSH）后运行。测试需要远端可访问 npm registry，并会下载实际发布包。
 
 后台安装由本地 DSH Host 管理。关闭管理窗口或浏览器后继续执行；停止本地 DSH、禁用 Host 插件或点击取消会停止准备任务。取消时清理本次安装目录，已完整安装的运行环境保留供再次连接使用。
 
-专项验证已有环境时，设置 `DSH_TEST_EXISTING_NODE` 为远端真实 Node.js 安装目录，`DSH_TEST_EXISTING_APP` 为远端已安装的官方 DSH 目录（默认 `/root/dsh-test/app`）。测试复制实际安装到专用用户，检查已有环境直接连接、服务工作目录、缺少 DSH 时的安装提示与拒绝、关闭窗口和浏览器页面后的实际 npm 安装进度恢复与取消。该方式不验证完整下载完成。`DSH_TEST_SSHD_PORT` 可指定专用 sshd 端口，默认 `18084`。
+专项验证已有环境时，设置 `DSH_TEST_EXISTING_NODE` 为远端真实 Node.js 安装目录，`DSH_TEST_EXISTING_APP` 为远端已安装的官方目标版本 DSH 目录。测试复制实际安装到专用用户，检查已有环境直接连接、服务工作目录、缺少 DSH 时的安装提示与拒绝、关闭窗口和浏览器页面后的实际 npm 安装进度恢复与取消。该方式不验证完整下载完成。`DSH_TEST_SSHD_PORT` 可指定专用 sshd 端口，默认 `18084`。
 
 升级 DSH 时，在独立 lab 安装相同版本，核对官方数据层路径、RPC 描述符、会话作用域、模型目录及侧栏锚点，然后运行全部验收。通过后再更新依赖版本和构建产物。远程文件的本地打开行为、子代理完整路由、远端服务重启与活动流式期间的恢复仍在 [ROADMAP.md](./ROADMAP.md) 的验收清单中。
 

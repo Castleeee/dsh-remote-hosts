@@ -67,8 +67,21 @@ export function openSshManager({ gateway, mark, close, connected }) {
   const decline = element('button','拒绝并断开')
   decline.type = 'button'
   installation.append(installationTitle,installationDetails,installationPath,backgroundHint,approve,decline)
+  const upgrade = element('section','','upgradeConfirmation')
+  upgrade.hidden = true
+  upgrade.setAttribute('role','group')
+  upgrade.setAttribute('aria-label','升级确认')
+  const upgradeTitle = element('h4','升级远端 DSH')
+  const upgradeDetails = element('p')
+  const upgradeHome = element('p','','muted')
+  const upgradeHint = element('p','确认后会在远端下载并安装新版本；升级期间其他正在使用的客户端会断开。关闭此窗口后继续在后台执行。','muted')
+  const upgradeApprove = element('button','升级并连接')
+  upgradeApprove.type = 'button'
+  const upgradeDecline = element('button','暂不升级')
+  upgradeDecline.type = 'button'
+  upgrade.append(upgradeTitle,upgradeDetails,upgradeHome,upgradeHint,upgradeApprove,upgradeDecline)
   form.append(input,add,refresh)
-  panel.append(header,description,path,status,list,form,challenge,installation)
+  panel.append(header,description,path,status,list,form,challenge,installation,upgrade)
   backdrop.append(panel)
   backdrop.onclick = event => {if (event.target === backdrop) close()}
   backdrop.onkeydown = event => {
@@ -87,10 +100,12 @@ export function openSshManager({ gateway, mark, close, connected }) {
   let challengeId
   let installationId
   let installationDecision
+  let upgradeId
+  let upgradeDecision
   let lastHosts = ''
   let pollGeneration = 0
   let completed = new Set()
-  const phases = {checking:'检查中…','awaiting-installation':'等待确认','awaiting-url':'等待认证地址',installing:'安装中…',preparing:'启动中…',connecting:'连接中…',cancelling:'取消中…'}
+  const phases = {checking:'检查中…','awaiting-installation':'等待确认','awaiting-upgrade':'等待确认升级','awaiting-url':'等待认证地址',installing:'安装中…',upgrading:'升级 DSH 中…',restarting:'重启远端 DSH…',preparing:'启动中…',connecting:'连接中…',cancelling:'取消中…'}
   const request = async payload => {
     const response = await fetch(`${gateway}/manage/ssh`, {method:payload ? 'POST':'GET',headers:payload && {'content-type':'application/json'},body:payload && JSON.stringify(payload),signal:AbortSignal.timeout(20000)})
     const result = await response.json()
@@ -132,12 +147,14 @@ export function openSshManager({ gateway, mark, close, connected }) {
           const button = element('button','连接')
           const operation = data.operations.findLast(op => op.alias === host.alias)
           const busy = Boolean(phases[operation?.phase])
+          const needsUpgrade = host.versionStatus === 'outdated'
           const connectionState = busy ? operation.phase : host.connection?.state ?? (operation?.phase === 'failed' ? 'failed' : 'disconnected')
-          const connection = element('span',phases[connectionState] || {connected:'已连接',failed:'连接失败',disconnected:'未连接'}[connectionState],'hostConnectionStatus')
+          const connection = element('span',phases[connectionState] || (needsUpgrade ? '版本过旧' : host.versionStatus === 'newer' ? '版本不兼容' : {connected:'已连接',failed:'连接失败',disconnected:'未连接'}[connectionState]),'hostConnectionStatus')
           connection.dataset.state = connectionState
-          connection.title = host.connection?.error || operation?.error || ''
+          if (!busy && needsUpgrade) connection.dataset.state = 'outdated'
+          connection.title = host.connection?.error || operation?.error || (needsUpgrade ? `远端 DSH ${host.remoteVersion} 需要升级` : '')
           button.disabled = Boolean(phases[operation?.phase])
-          button.textContent = phases[operation?.phase] || (host.connection || ['ready','failed'].includes(operation?.phase) ? '重新连接' : '连接')
+          button.textContent = phases[operation?.phase] || (needsUpgrade ? '升级远端' : host.connection || ['ready','failed'].includes(operation?.phase) ? '重新连接' : '连接')
           button.onclick = () => perform(() => connect(host.alias))
           actions.append(button)
           if (!busy && (host.connection || operation?.phase === 'failed')) {
@@ -155,17 +172,19 @@ export function openSshManager({ gateway, mark, close, connected }) {
                 status.textContent = `已断开 ${host.alias}`
                 challenge.hidden = true
                 installation.hidden = true
+                upgrade.hidden = true
+                upgradeId = undefined
                 lastHosts = ''
                 await connected()
               } finally {lastHosts='';await poll()}
             })
             actions.prepend(disconnect)
           }
-          if (operation?.phase === 'installing') {
+          if (operation?.phase === 'installing' || operation?.phase === 'upgrading') {
             const cancelInstall = element('button','×')
             cancelInstall.type = 'button'
-            cancelInstall.setAttribute('aria-label',`取消 ${host.alias} 的安装`)
-            cancelInstall.title = '取消安装'
+            cancelInstall.setAttribute('aria-label',`取消 ${host.alias} 的${operation.phase === 'upgrading' ? '升级' : '安装'}`)
+            cancelInstall.title = operation.phase === 'upgrading' ? '取消升级' : '取消安装'
             cancelInstall.onclick = () => perform(async () => {
               cancelInstall.disabled = true
               try {await request({action:'cancel',id:operation.id});active=operation.id;await poll()}
@@ -178,7 +197,7 @@ export function openSshManager({ gateway, mark, close, connected }) {
         }
         if (!data.hosts.length) list.append(element('p','SSH 配置中还没有机器。','muted'))
       }
-      const operation = data.operations.find(op => op.id === active) ?? data.operations.findLast(op => op.prompt || op.installation || phases[op.phase]) ?? data.operations.at(-1)
+      const operation = data.operations.find(op => op.id === active) ?? data.operations.findLast(op => op.prompt || op.installation || op.upgrade || phases[op.phase]) ?? data.operations.at(-1)
       if (operation) {
         active = operation.id
         status.dataset.error='false'
@@ -209,11 +228,26 @@ export function openSshManager({ gateway, mark, close, connected }) {
             approve.focus()
           }
         } else {installation.hidden=true;installationId=undefined}
+        if (operation.upgrade) {
+          upgrade.hidden = false
+          if (upgradeId !== operation.upgrade.id) {
+            upgradeId = operation.upgrade.id
+            const plan = operation.upgrade
+            upgradeDetails.textContent = `将通过 SSH 命令在 ${operation.alias} 上把 DSH ${plan.fromVersion} 升级到 ${plan.dshVersion}。\n${plan.running ? '升级期间会停止远端现有 DSH 服务，更新后在原 DSH_HOME 上重新启动；其他正在使用的客户端会断开。' : '升级后将启动并使用新的 DSH 服务。'}\n确认后才下载、安装并重启；暂不升级不会修改远端。`
+            upgradeHome.textContent = `程序目录：${plan.installPath ?? '~/.local/share/dsh-remote-hosts/app'}；会话与配置：${plan.home ?? '~/.dsh'}（保留）。`
+            upgradeApprove.disabled = false
+            upgradeDecline.disabled = false
+            upgradeApprove.focus()
+          }
+        } else {upgrade.hidden=true;upgradeId=undefined}
         if (operation.phase === 'checking') status.textContent=`正在检查 ${operation.alias} 上的 DSH 与运行环境…`
         if (operation.phase === 'awaiting-installation') status.textContent='等待确认安装；尚未执行安装。'
+        if (operation.phase === 'awaiting-upgrade') status.textContent=`${operation.alias} 的 DSH 版本过旧，等待确认升级；尚未修改远端。`
         if (operation.phase === 'awaiting-url') status.textContent=`${operation.alias} 已有运行中的 DSH，等待认证地址。`
         if (operation.phase === 'preparing') status.textContent=`正在准备 ${operation.alias} 上的 DSH…`
         if (operation.phase === 'installing') status.textContent=`正在安装 ${operation.alias} 上的 DSH 与运行环境；关闭窗口后会继续在后台安装。`
+        if (operation.phase === 'upgrading') status.textContent=`正在下载并升级 ${operation.alias} 上的 DSH；关闭窗口后会继续在后台升级。`
+        if (operation.phase === 'restarting') status.textContent=`正在重启 ${operation.alias} 上的 DSH…`
         if (operation.phase === 'cancelling') status.textContent='正在取消并停止远端准备进程…'
         if (operation.phase === 'connecting') status.textContent=`正在连接 ${operation.alias}…`
         if (operation.phase === 'ready' && !completed.has(operation.id)) {
@@ -257,12 +291,21 @@ export function openSshManager({ gateway, mark, close, connected }) {
   })
   approve.onclick = () => {installationDecision=decideInstallation(true)}
   decline.onclick = () => {installationDecision=decideInstallation(false)}
+  const decideUpgrade = accepted => perform(async () => {
+    upgradeApprove.disabled = true
+    upgradeDecline.disabled = true
+    try { await request({action:'confirm-upgrade',id:active,confirmationId:upgradeId,accepted});await poll() }
+    finally {upgradeApprove.disabled=false;upgradeDecline.disabled=false}
+  })
+  upgradeApprove.onclick = () => {upgradeDecision=decideUpgrade(true)}
+  upgradeDecline.onclick = () => {upgradeDecision=decideUpgrade(false)}
   backdrop.dispose = () => {
     disposed=true
     clearTimeout(timer)
     answer.value=''
     if (active && !completed.has(active)) void (async () => {
       await installationDecision
+      await upgradeDecision
       await request({action:'dismiss',id:active})
     })().catch(error => console.warn('[remote-hosts]',error.message))
   }

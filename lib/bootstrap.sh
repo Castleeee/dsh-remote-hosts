@@ -1,7 +1,7 @@
 set -eu
 umask 077
 base="$HOME/.local/share/dsh-remote-hosts"
-dsh_version=0.2.2-rc.1
+dsh_version=0.4.0-rc.1
 node_version=24.20.0
 inspection_node=
 inspectable_node() {
@@ -32,8 +32,13 @@ if ! usable_node && [ -d /proc ]; then
 fi
 install_node=false
 if ! usable_node; then install_node=true; fi
+node_ready=false
+if [ "$install_node" = false ]; then node_ready=true; fi
+npm_ready=false
+if command -v npm >/dev/null 2>&1; then npm_ready=true; fi
 if [ "$install_node" = false ]; then inspection_node=$(command -v node); fi
 export DSH_REMOTE_BASE="$base"
+export DSH_REMOTE_TARGET="$dsh_version"
 discovery='{"installDsh":true,"runningDsh":false}'
 if [ -n "$inspection_node" ]; then
   discovery=$("$inspection_node" --input-type=module <<'DSH_DISCOVER'
@@ -88,10 +93,7 @@ for (const executable of candidates) {
   const app = await installation(executable)
   if (app && !installs.some(value => value.executable === app.executable)) installs.push({...app,home:process.env.DSH_HOME || path.join(process.env.HOME,'.dsh')})
 }
-const selected = active.length ? active : installs.slice(0,1)
-for (const app of selected) {
-  if (!['0.2.2-rc.1','0.2.2-rc.3'].includes(app.version)) throw new Error(`远端已有 DSH ${app.version}，插件支持 0.2.2-rc.1、0.2.2-rc.3；请使用兼容版本。`)
-}
+const selected = active.length ? active : [...installs].sort((left,right) => Number(right.version === process.env.DSH_REMOTE_TARGET) - Number(left.version === process.env.DSH_REMOTE_TARGET))
 async function authenticated(endpoint) {
   if (!Number.isInteger(endpoint?.port) || endpoint.port < 1 || endpoint.port > 65535 || typeof endpoint.token !== 'string') return false
   if (!active.some(service => service.port === endpoint.port)) return false
@@ -119,7 +121,7 @@ for (const service of active.length === 1 ? active : []) {
     if (await authenticated(found)) {endpoint=found;break}
   }
 }
-console.log(JSON.stringify({installDsh:!selected.length,runningDsh:Boolean(active.length),services:active,runtime:selected[0],nodeExecutable:process.execPath,endpoint}))
+console.log(JSON.stringify({installDsh:!selected.length,runningDsh:Boolean(active.length),services:active,runtime:selected[0],nodeExecutable:process.execPath,nodeVersion:process.versions.node,endpoint}))
 DSH_DISCOVER
   )
 fi
@@ -133,14 +135,231 @@ fi
 if [ "${1:-prepare}" = probe ]; then
   existing_node=null
   if [ -n "$inspection_node" ]; then existing_node=$("$inspection_node" -p 'JSON.stringify(process.versions.node)'); fi
-  printf '{"dshVersion":"%s","nodeVersion":"%s","installDsh":%s,"installNode":%s,"existingNode":%s,"discovery":%s}\n' "$dsh_version" "$node_version" "$install_dsh" "$install_node" "$existing_node" "$discovery"
+  printf '{"dshVersion":"%s","nodeVersion":"%s","installDsh":%s,"installNode":%s,"nodeReady":%s,"npmReady":%s,"existingNode":%s,"discovery":%s}\n' "$dsh_version" "$node_version" "$install_dsh" "$install_node" "$node_ready" "$npm_ready" "$existing_node" "$discovery"
+  exit 0
+fi
+action="${1:-prepare}"
+if [ "$action" = upgrade-download ] || [ "$action" = upgrade-switch ]; then
+  target="${2:-}"
+  upgrade_id="${3:-}"
+  [ "$target" = "$dsh_version" ] || { echo "只能升级到插件指定的 DSH $dsh_version。" >&2; exit 1; }
+  case "$upgrade_id" in ''|*[!A-Za-z0-9-]*) echo '升级标识无效' >&2; exit 1 ;; esac
+  [ "${4:-false}" = true ] || { echo '尚未确认升级，未修改远端。' >&2; exit 1; }
+  if [ "$node_ready" != true ] || [ -z "$inspection_node" ]; then
+    echo '升级远端 DSH 需要 Node.js ≥24.9.0 和 npm，当前运行环境不满足。' >&2
+    exit 1
+  fi
+  PATH="$(dirname "$inspection_node"):$PATH"; export PATH
+  mkdir -p "$base"
+  upgrade="$base/upgrade-$upgrade_id"
+  if [ "$action" = upgrade-download ]; then
+    if ! command -v npm >/dev/null 2>&1; then
+      echo '当前 Node.js 运行环境没有 npm，无法升级远端 DSH。' >&2
+      exit 1
+    fi
+    stage="$base/install-$$"
+    trap 'rm -rf "$stage"' EXIT
+    mkdir -p "$stage/app"
+    npm install --prefix "$stage/app" --no-audit --no-fund "@deepseek-ai/dsh@$dsh_version" >&2
+    "$inspection_node" -e 'const manifest=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));if(manifest.name!=="@deepseek-ai/dsh"||manifest.version!==process.argv[2])process.exit(1)' "$stage/app/node_modules/@deepseek-ai/dsh/package.json" "$dsh_version" || {
+      echo "安装完成的 DSH 版本与目标 $dsh_version 不一致。" >&2
+      exit 1
+    }
+    rm -rf "$upgrade"
+    mkdir -p "$upgrade"
+    mv "$stage/app" "$upgrade/app"
+    printf '%s\n' "$upgrade/app"
+    exit 0
+  fi
+  "$inspection_node" -e 'const manifest=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));if(manifest.name!=="@deepseek-ai/dsh"||manifest.version!==process.argv[2])process.exit(1)' "$upgrade/app/node_modules/@deepseek-ai/dsh/package.json" "$dsh_version" || {
+    echo "待切换的 DSH 升级包缺失或版本不符，请重新连接并确认升级。" >&2
+    exit 1
+  }
+  export DSH_REMOTE_UPGRADE_ID="$upgrade_id"
+  export DSH_REMOTE_UPGRADE_TARGET="$dsh_version"
+  export DSH_REMOTE_UPGRADE_NODE="$inspection_node"
+  "$inspection_node" --input-type=module <<'DSH_UPGRADE'
+import { readFile, writeFile, rename, rm } from 'node:fs/promises'
+import { existsSync, openSync, closeSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import net from 'node:net'
+import path from 'node:path'
+
+const base = process.env.DSH_REMOTE_BASE
+const id = process.env.DSH_REMOTE_UPGRADE_ID
+const target = process.env.DSH_REMOTE_UPGRADE_TARGET
+const nodeExecutable = process.env.DSH_REMOTE_UPGRADE_NODE
+const app = path.join(base, 'app')
+const staging = path.join(base, `upgrade-${id}`)
+const stagedApp = path.join(staging, 'app')
+const previous = path.join(staging, 'previous-app')
+const stateFile = path.join(base, 'server.json')
+const log = path.join(base, 'server.log')
+const discovery = JSON.parse(process.env.DSH_REMOTE_DISCOVERY)
+const services = Array.isArray(discovery.services) ? discovery.services : []
+const runtime = discovery.runtime
+const home = runtime?.home ?? process.env.DSH_HOME ?? path.join(process.env.HOME, '.dsh')
+const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
+const under = (child, parent) => {
+  const relative = path.relative(path.resolve(parent), path.resolve(child))
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
+}
+const alive = pid => {
+  try { process.kill(pid, 0); return true } catch (error) { return error.code !== 'ESRCH' }
+}
+
+const appServices = services.filter(service => under(service.executable, app))
+if (services.length !== appServices.length || appServices.length > 1) {
+  throw new Error('检测到多个或不归当前安装管理的 DSH 服务，本次未停止服务或修改安装；请先手动停止其他服务后重试。')
+}
+
+async function stopService(service) {
+  if (!service || !Number.isInteger(service.pid) || service.pid <= 1) return
+  if (!alive(service.pid)) return
+  const raw = await readFile(`/proc/${service.pid}/cmdline`, 'utf8').catch(() => undefined)
+  if (raw === undefined) throw new Error('无法确认旧 DSH 进程身份，本次未停止服务或修改安装。')
+  const args = raw.split('\0').filter(Boolean)
+  if (!args.some(argument => argument.includes('@deepseek-ai/dsh') && under(argument, app))) {
+    throw new Error('旧 DSH 进程与探测结果不一致，本次未停止服务或修改安装。')
+  }
+  let group = false
+  try {
+    const processStat = await readFile(`/proc/${service.pid}/stat`, 'utf8')
+    group = Number(processStat.slice(processStat.lastIndexOf(')') + 2).split(' ')[2]) === service.pid
+  } catch {}
+  const signal = name => {
+    try { group ? process.kill(-service.pid, name) : process.kill(service.pid, name) } catch (error) {
+      if (error.code !== 'ESRCH') throw error
+    }
+  }
+  signal('SIGTERM')
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    if (!alive(service.pid)) return
+    await sleep(500)
+  }
+  signal('SIGKILL')
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (!alive(service.pid)) return
+    await sleep(250)
+  }
+  throw new Error('旧 DSH 服务未能停止，本次未修改安装。')
+}
+
+async function freePort() {
+  const probe = net.createServer()
+  await new Promise((resolve, reject) => { probe.once('error', reject); probe.listen(0, '127.0.0.1', resolve) })
+  const port = probe.address().port
+  await new Promise(resolve => probe.close(resolve))
+  return port
+}
+
+async function startDsh(executable) {
+  await rm(stateFile, { force: true })
+  const port = await freePort()
+  const descriptor = openSync(log, 'w', 0o600)
+  let child
+  try {
+    child = spawn(nodeExecutable, [executable, '--profile', 'web', '--no-open', '--port', String(port)], {
+      cwd: base,
+      detached: true,
+      stdio: ['ignore', descriptor, descriptor],
+      env: { ...process.env, DSH_HOME: home },
+    })
+  } finally {
+    closeSync(descriptor)
+  }
+  child.on('error', () => {})
+  child.unref()
+  const deadline = Date.now() + 90000
+  try {
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        throw new Error(`远端 DSH 启动后退出（${child.exitCode ?? child.signalCode}）。请检查 ${base}/server.log`)
+      }
+      let contents = ''
+      try { contents = await readFile(log, 'utf8') } catch {}
+      const match = contents.match(/https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/\?token=([\w-]+)/)
+      if (match) {
+        const token = match[1]
+        try {
+          const response = await fetch(`http://127.0.0.1:${port}/?token=${encodeURIComponent(token)}`, { redirect: 'manual', signal: AbortSignal.timeout(3000) })
+          await response.body?.cancel()
+          if (response.headers.getSetCookie().some(cookie => cookie.startsWith('dsh-auth-'))) {
+            await writeFile(stateFile, JSON.stringify({ port, token }), { mode: 0o600 })
+            return { port, token }
+          }
+        } catch {}
+      }
+      await sleep(250)
+    }
+    throw new Error(`远端 DSH 启动超时，请检查 ${base}/server.log`)
+  } catch (error) {
+    try { process.kill(-child.pid, 'SIGTERM') } catch {}
+    throw error
+  }
+}
+
+let hadApp = false
+let installed = false
+let stopped = false
+try {
+  if (appServices.length === 1) {
+    await stopService(appServices[0])
+    stopped = true
+  }
+  await rm(previous, { recursive: true, force: true })
+  if (existsSync(app)) {
+    await rename(app, previous)
+    hadApp = true
+  }
+  try {
+    await rename(stagedApp, app)
+    installed = true
+  } catch (error) {
+    if (hadApp) {
+      await rename(previous, app)
+      hadApp = false
+    }
+    throw error
+  }
+  const executable = path.join(app, 'node_modules/@deepseek-ai/dsh/lib/bin.js')
+  if (!existsSync(executable)) throw new Error(`升级包缺少 ${executable}`)
+  const manifest = JSON.parse(await readFile(path.join(app, 'node_modules/@deepseek-ai/dsh/package.json'), 'utf8'))
+  if (manifest.version !== target) throw new Error(`远端 DSH 升级包版本为 ${manifest.version}，不是预期 ${target}`)
+  const endpoint = await startDsh(executable)
+  try { await rm(staging, { recursive: true, force: true }) } catch {}
+  console.log(JSON.stringify(endpoint))
+} catch (error) {
+  let rollback = ''
+  try {
+    if (installed) {
+      await rm(app, { recursive: true, force: true })
+      installed = false
+    }
+    if (hadApp) {
+      await rename(previous, app)
+      hadApp = false
+    }
+    try { await rm(staging, { recursive: true, force: true }) } catch {}
+    if (stopped) {
+      const oldExecutable = appServices[0]?.executable ?? path.join(app, 'node_modules/@deepseek-ai/dsh/lib/bin.js')
+      await startDsh(oldExecutable)
+      rollback = ' 已恢复旧版 DSH 服务。'
+    }
+  } catch (rollbackError) {
+    rollback = ` 自动恢复旧版失败：${rollbackError.message}。请检查 ${base}/server.log 后手动处理。`
+  }
+  console.error(`升级远端 DSH 失败：${error.message}.${rollback}`)
+  process.exit(1)
+}
+DSH_UPGRADE
   exit 0
 fi
 case "$discovery" in *'"runningDsh":true'*)
   "$inspection_node" -e 'const result=JSON.parse(process.env.DSH_REMOTE_DISCOVERY);if(result.endpoint)console.log(JSON.stringify(result.endpoint));else {console.error("远端已有运行中的 DSH，请使用该服务的认证 URL 连接。");process.exit(1)}'
   exit 0 ;;
 esac
-if [ "${1:-prepare}" != prepare ]; then echo '未知远端准备操作' >&2; exit 1; fi
+if [ "$action" != prepare ]; then echo '未知远端准备操作' >&2; exit 1; fi
 if { [ "$install_node" = true ] && [ "${2:-false}" != true ]; } || { [ "$install_dsh" = true ] && [ "${3:-false}" != true ]; }; then
   echo '远端需要安装 DSH 或运行环境，请重新连接并确认安装。' >&2
   exit 1

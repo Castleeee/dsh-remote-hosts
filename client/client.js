@@ -4703,8 +4703,21 @@ function openSshManager({ gateway, mark, close, connected }) {
   const decline = element("button", "\u62D2\u7EDD\u5E76\u65AD\u5F00");
   decline.type = "button";
   installation.append(installationTitle, installationDetails, installationPath, backgroundHint, approve, decline);
+  const upgrade = element("section", "", "upgradeConfirmation");
+  upgrade.hidden = true;
+  upgrade.setAttribute("role", "group");
+  upgrade.setAttribute("aria-label", "\u5347\u7EA7\u786E\u8BA4");
+  const upgradeTitle = element("h4", "\u5347\u7EA7\u8FDC\u7AEF DSH");
+  const upgradeDetails = element("p");
+  const upgradeHome = element("p", "", "muted");
+  const upgradeHint = element("p", "\u786E\u8BA4\u540E\u4F1A\u5728\u8FDC\u7AEF\u4E0B\u8F7D\u5E76\u5B89\u88C5\u65B0\u7248\u672C\uFF1B\u5347\u7EA7\u671F\u95F4\u5176\u4ED6\u6B63\u5728\u4F7F\u7528\u7684\u5BA2\u6237\u7AEF\u4F1A\u65AD\u5F00\u3002\u5173\u95ED\u6B64\u7A97\u53E3\u540E\u7EE7\u7EED\u5728\u540E\u53F0\u6267\u884C\u3002", "muted");
+  const upgradeApprove = element("button", "\u5347\u7EA7\u5E76\u8FDE\u63A5");
+  upgradeApprove.type = "button";
+  const upgradeDecline = element("button", "\u6682\u4E0D\u5347\u7EA7");
+  upgradeDecline.type = "button";
+  upgrade.append(upgradeTitle, upgradeDetails, upgradeHome, upgradeHint, upgradeApprove, upgradeDecline);
   form.append(input, add, refresh);
-  panel.append(header, description, path, status, list, form, challenge, installation);
+  panel.append(header, description, path, status, list, form, challenge, installation, upgrade);
   backdrop.append(panel);
   backdrop.onclick = (event) => {
     if (event.target === backdrop) close();
@@ -4733,10 +4746,12 @@ function openSshManager({ gateway, mark, close, connected }) {
   let challengeId;
   let installationId;
   let installationDecision;
+  let upgradeId;
+  let upgradeDecision;
   let lastHosts = "";
   let pollGeneration = 0;
   let completed = /* @__PURE__ */ new Set();
-  const phases = { checking: "\u68C0\u67E5\u4E2D\u2026", "awaiting-installation": "\u7B49\u5F85\u786E\u8BA4", "awaiting-url": "\u7B49\u5F85\u8BA4\u8BC1\u5730\u5740", installing: "\u5B89\u88C5\u4E2D\u2026", preparing: "\u542F\u52A8\u4E2D\u2026", connecting: "\u8FDE\u63A5\u4E2D\u2026", cancelling: "\u53D6\u6D88\u4E2D\u2026" };
+  const phases = { checking: "\u68C0\u67E5\u4E2D\u2026", "awaiting-installation": "\u7B49\u5F85\u786E\u8BA4", "awaiting-upgrade": "\u7B49\u5F85\u786E\u8BA4\u5347\u7EA7", "awaiting-url": "\u7B49\u5F85\u8BA4\u8BC1\u5730\u5740", installing: "\u5B89\u88C5\u4E2D\u2026", upgrading: "\u5347\u7EA7 DSH \u4E2D\u2026", restarting: "\u91CD\u542F\u8FDC\u7AEF DSH\u2026", preparing: "\u542F\u52A8\u4E2D\u2026", connecting: "\u8FDE\u63A5\u4E2D\u2026", cancelling: "\u53D6\u6D88\u4E2D\u2026" };
   const request = async (payload) => {
     const response = await fetch(`${gateway}/manage/ssh`, { method: payload ? "POST" : "GET", headers: payload && { "content-type": "application/json" }, body: payload && JSON.stringify(payload), signal: AbortSignal.timeout(2e4) });
     const result = await response.json();
@@ -4786,12 +4801,14 @@ function openSshManager({ gateway, mark, close, connected }) {
           const button = element("button", "\u8FDE\u63A5");
           const operation2 = data.operations.findLast((op) => op.alias === host.alias);
           const busy = Boolean(phases[operation2?.phase]);
+          const needsUpgrade = host.versionStatus === "outdated";
           const connectionState = busy ? operation2.phase : host.connection?.state ?? (operation2?.phase === "failed" ? "failed" : "disconnected");
-          const connection = element("span", phases[connectionState] || { connected: "\u5DF2\u8FDE\u63A5", failed: "\u8FDE\u63A5\u5931\u8D25", disconnected: "\u672A\u8FDE\u63A5" }[connectionState], "hostConnectionStatus");
+          const connection = element("span", phases[connectionState] || (needsUpgrade ? "\u7248\u672C\u8FC7\u65E7" : host.versionStatus === "newer" ? "\u7248\u672C\u4E0D\u517C\u5BB9" : { connected: "\u5DF2\u8FDE\u63A5", failed: "\u8FDE\u63A5\u5931\u8D25", disconnected: "\u672A\u8FDE\u63A5" }[connectionState]), "hostConnectionStatus");
           connection.dataset.state = connectionState;
-          connection.title = host.connection?.error || operation2?.error || "";
+          if (!busy && needsUpgrade) connection.dataset.state = "outdated";
+          connection.title = host.connection?.error || operation2?.error || (needsUpgrade ? `\u8FDC\u7AEF DSH ${host.remoteVersion} \u9700\u8981\u5347\u7EA7` : "");
           button.disabled = Boolean(phases[operation2?.phase]);
-          button.textContent = phases[operation2?.phase] || (host.connection || ["ready", "failed"].includes(operation2?.phase) ? "\u91CD\u65B0\u8FDE\u63A5" : "\u8FDE\u63A5");
+          button.textContent = phases[operation2?.phase] || (needsUpgrade ? "\u5347\u7EA7\u8FDC\u7AEF" : host.connection || ["ready", "failed"].includes(operation2?.phase) ? "\u91CD\u65B0\u8FDE\u63A5" : "\u8FDE\u63A5");
           button.onclick = () => perform(() => connect(host.alias));
           actions.append(button);
           if (!busy && (host.connection || operation2?.phase === "failed")) {
@@ -4809,6 +4826,8 @@ function openSshManager({ gateway, mark, close, connected }) {
                 status.textContent = `\u5DF2\u65AD\u5F00 ${host.alias}`;
                 challenge.hidden = true;
                 installation.hidden = true;
+                upgrade.hidden = true;
+                upgradeId = void 0;
                 lastHosts = "";
                 await connected();
               } finally {
@@ -4818,11 +4837,11 @@ function openSshManager({ gateway, mark, close, connected }) {
             });
             actions.prepend(disconnect);
           }
-          if (operation2?.phase === "installing") {
+          if (operation2?.phase === "installing" || operation2?.phase === "upgrading") {
             const cancelInstall = element("button", "\xD7");
             cancelInstall.type = "button";
-            cancelInstall.setAttribute("aria-label", `\u53D6\u6D88 ${host.alias} \u7684\u5B89\u88C5`);
-            cancelInstall.title = "\u53D6\u6D88\u5B89\u88C5";
+            cancelInstall.setAttribute("aria-label", `\u53D6\u6D88 ${host.alias} \u7684${operation2.phase === "upgrading" ? "\u5347\u7EA7" : "\u5B89\u88C5"}`);
+            cancelInstall.title = operation2.phase === "upgrading" ? "\u53D6\u6D88\u5347\u7EA7" : "\u53D6\u6D88\u5B89\u88C5";
             cancelInstall.onclick = () => perform(async () => {
               cancelInstall.disabled = true;
               try {
@@ -4840,7 +4859,7 @@ function openSshManager({ gateway, mark, close, connected }) {
         }
         if (!data.hosts.length) list.append(element("p", "SSH \u914D\u7F6E\u4E2D\u8FD8\u6CA1\u6709\u673A\u5668\u3002", "muted"));
       }
-      const operation = data.operations.find((op) => op.id === active) ?? data.operations.findLast((op) => op.prompt || op.installation || phases[op.phase]) ?? data.operations.at(-1);
+      const operation = data.operations.find((op) => op.id === active) ?? data.operations.findLast((op) => op.prompt || op.installation || op.upgrade || phases[op.phase]) ?? data.operations.at(-1);
       if (operation) {
         active = operation.id;
         status.dataset.error = "false";
@@ -4881,11 +4900,31 @@ ${plan.installNode ? `\u73B0\u6709 Node.js ${plan.existingNode ?? "\u672A\u5B89\
           installation.hidden = true;
           installationId = void 0;
         }
+        if (operation.upgrade) {
+          upgrade.hidden = false;
+          if (upgradeId !== operation.upgrade.id) {
+            upgradeId = operation.upgrade.id;
+            const plan = operation.upgrade;
+            upgradeDetails.textContent = `\u5C06\u901A\u8FC7 SSH \u547D\u4EE4\u5728 ${operation.alias} \u4E0A\u628A DSH ${plan.fromVersion} \u5347\u7EA7\u5230 ${plan.dshVersion}\u3002
+${plan.running ? "\u5347\u7EA7\u671F\u95F4\u4F1A\u505C\u6B62\u8FDC\u7AEF\u73B0\u6709 DSH \u670D\u52A1\uFF0C\u66F4\u65B0\u540E\u5728\u539F DSH_HOME \u4E0A\u91CD\u65B0\u542F\u52A8\uFF1B\u5176\u4ED6\u6B63\u5728\u4F7F\u7528\u7684\u5BA2\u6237\u7AEF\u4F1A\u65AD\u5F00\u3002" : "\u5347\u7EA7\u540E\u5C06\u542F\u52A8\u5E76\u4F7F\u7528\u65B0\u7684 DSH \u670D\u52A1\u3002"}
+\u786E\u8BA4\u540E\u624D\u4E0B\u8F7D\u3001\u5B89\u88C5\u5E76\u91CD\u542F\uFF1B\u6682\u4E0D\u5347\u7EA7\u4E0D\u4F1A\u4FEE\u6539\u8FDC\u7AEF\u3002`;
+            upgradeHome.textContent = `\u7A0B\u5E8F\u76EE\u5F55\uFF1A${plan.installPath ?? "~/.local/share/dsh-remote-hosts/app"}\uFF1B\u4F1A\u8BDD\u4E0E\u914D\u7F6E\uFF1A${plan.home ?? "~/.dsh"}\uFF08\u4FDD\u7559\uFF09\u3002`;
+            upgradeApprove.disabled = false;
+            upgradeDecline.disabled = false;
+            upgradeApprove.focus();
+          }
+        } else {
+          upgrade.hidden = true;
+          upgradeId = void 0;
+        }
         if (operation.phase === "checking") status.textContent = `\u6B63\u5728\u68C0\u67E5 ${operation.alias} \u4E0A\u7684 DSH \u4E0E\u8FD0\u884C\u73AF\u5883\u2026`;
         if (operation.phase === "awaiting-installation") status.textContent = "\u7B49\u5F85\u786E\u8BA4\u5B89\u88C5\uFF1B\u5C1A\u672A\u6267\u884C\u5B89\u88C5\u3002";
+        if (operation.phase === "awaiting-upgrade") status.textContent = `${operation.alias} \u7684 DSH \u7248\u672C\u8FC7\u65E7\uFF0C\u7B49\u5F85\u786E\u8BA4\u5347\u7EA7\uFF1B\u5C1A\u672A\u4FEE\u6539\u8FDC\u7AEF\u3002`;
         if (operation.phase === "awaiting-url") status.textContent = `${operation.alias} \u5DF2\u6709\u8FD0\u884C\u4E2D\u7684 DSH\uFF0C\u7B49\u5F85\u8BA4\u8BC1\u5730\u5740\u3002`;
         if (operation.phase === "preparing") status.textContent = `\u6B63\u5728\u51C6\u5907 ${operation.alias} \u4E0A\u7684 DSH\u2026`;
         if (operation.phase === "installing") status.textContent = `\u6B63\u5728\u5B89\u88C5 ${operation.alias} \u4E0A\u7684 DSH \u4E0E\u8FD0\u884C\u73AF\u5883\uFF1B\u5173\u95ED\u7A97\u53E3\u540E\u4F1A\u7EE7\u7EED\u5728\u540E\u53F0\u5B89\u88C5\u3002`;
+        if (operation.phase === "upgrading") status.textContent = `\u6B63\u5728\u4E0B\u8F7D\u5E76\u5347\u7EA7 ${operation.alias} \u4E0A\u7684 DSH\uFF1B\u5173\u95ED\u7A97\u53E3\u540E\u4F1A\u7EE7\u7EED\u5728\u540E\u53F0\u5347\u7EA7\u3002`;
+        if (operation.phase === "restarting") status.textContent = `\u6B63\u5728\u91CD\u542F ${operation.alias} \u4E0A\u7684 DSH\u2026`;
         if (operation.phase === "cancelling") status.textContent = "\u6B63\u5728\u53D6\u6D88\u5E76\u505C\u6B62\u8FDC\u7AEF\u51C6\u5907\u8FDB\u7A0B\u2026";
         if (operation.phase === "connecting") status.textContent = `\u6B63\u5728\u8FDE\u63A5 ${operation.alias}\u2026`;
         if (operation.phase === "ready" && !completed.has(operation.id)) {
@@ -4959,12 +4998,30 @@ ${plan.installNode ? `\u73B0\u6709 Node.js ${plan.existingNode ?? "\u672A\u5B89\
   decline.onclick = () => {
     installationDecision = decideInstallation(false);
   };
+  const decideUpgrade = (accepted) => perform(async () => {
+    upgradeApprove.disabled = true;
+    upgradeDecline.disabled = true;
+    try {
+      await request({ action: "confirm-upgrade", id: active, confirmationId: upgradeId, accepted });
+      await poll();
+    } finally {
+      upgradeApprove.disabled = false;
+      upgradeDecline.disabled = false;
+    }
+  });
+  upgradeApprove.onclick = () => {
+    upgradeDecision = decideUpgrade(true);
+  };
+  upgradeDecline.onclick = () => {
+    upgradeDecision = decideUpgrade(false);
+  };
   backdrop.dispose = () => {
     disposed = true;
     clearTimeout(timer);
     answer2.value = "";
     if (active && !completed.has(active)) void (async () => {
       await installationDecision;
+      await upgradeDecision;
       await request({ action: "dismiss", id: active });
     })().catch((error) => console.warn("[remote-hosts]", error.message));
   };
@@ -6329,11 +6386,11 @@ function createPlugin(runtime) {
       [${MARK}="sshCommand"],[${MARK}="sshChallenge"]{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
       [${MARK}="sshChallenge"][hidden]{display:none}
       [${MARK}="sshChallenge"] label{flex-basis:100%;white-space:pre-wrap;overflow-wrap:anywhere}
-      [${MARK}="installConfirmation"]{margin-top:12px;padding:12px;border:1px solid var(--dsw-alias-border-l1,#444);border-radius:8px}
-      [${MARK}="installConfirmation"][hidden]{display:none}
-      [${MARK}="installConfirmation"] h4{margin:0 0 8px;font:inherit;font-weight:600}
-      [${MARK}="installConfirmation"] p{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
-      [${MARK}="installConfirmation"] button+button{margin-left:8px}
+      [${MARK}="installConfirmation"],[${MARK}="upgradeConfirmation"]{margin-top:12px;padding:12px;border:1px solid var(--dsw-alias-border-l1,#444);border-radius:8px}
+      [${MARK}="installConfirmation"][hidden],[${MARK}="upgradeConfirmation"][hidden]{display:none}
+      [${MARK}="installConfirmation"] h4,[${MARK}="upgradeConfirmation"] h4{margin:0 0 8px;font:inherit;font-weight:600}
+      [${MARK}="installConfirmation"] p,[${MARK}="upgradeConfirmation"] p{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
+      [${MARK}="installConfirmation"] button+button,[${MARK}="upgradeConfirmation"] button+button{margin-left:8px}
       [${MARK}="hostManager"] input{flex:1;min-width:120px;box-sizing:border-box;padding:7px 10px;border-radius:8px;
         border:1px solid var(--dsw-alias-border-l1,#888);background:transparent;color:inherit;font:inherit}
       [${MARK}="hostManager"] button{font:inherit;color:inherit;background:transparent;border:1px solid var(--dsw-alias-border-l1,#888);border-radius:6px;padding:5px 8px;cursor:pointer}
@@ -6345,6 +6402,7 @@ function createPlugin(runtime) {
       [${MARK}="hostManagerClose"]:focus-visible{outline:2px solid currentColor;outline-offset:2px}
       [${MARK}="hostConnectionStatus"]{font-size:11px;color:var(--dsw-alias-label-tertiary,#888)}
       [${MARK}="hostConnectionStatus"][data-state="failed"]{color:var(--dsw-alias-state-error-primary,#c92a2a)}
+      [${MARK}="hostConnectionStatus"][data-state="outdated"]{color:var(--dsw-alias-state-warning-primary,#b7791f)}
       [${MARK}="hostManagerStatus"]{margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere}
       [${MARK}="hostManagerStatus"][data-error="true"]{color:var(--dsw-alias-state-error-primary,#c92a2a)}
     `;

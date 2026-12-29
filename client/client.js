@@ -5509,6 +5509,114 @@ function installRemoteWorkspacePicker(ctx, lifetime, workspaceRecord, hostTransp
   }
 }
 
+// client/remote-workspace-environments.js
+var remoteId = (hostId, rawId) => `remote:${hostId}:${rawId}`;
+function notify(listeners) {
+  if (!(listeners instanceof Set)) return;
+  for (const listener of [...listeners]) {
+    try {
+      listener();
+    } catch (error) {
+      console.warn("[remote-hosts] workspace environment listener", error);
+    }
+  }
+}
+function installRemoteWorkspaceEnvironments(ctx, patches, workspaceRecord, hostTransport) {
+  const workspaces = ctx.workspaces;
+  const model = workspaces.model;
+  const selection = ctx.uiWorkspace.selection;
+  const environments = workspaces.environments;
+  const unavailableDirectories = workspaces.unavailableDirectories;
+  if (environments === void 0 || unavailableDirectories === void 0) return;
+  const originalEnvironmentSnapshot = environments.getSnapshot;
+  const originalUnavailableSnapshot = unavailableDirectories.getSnapshot;
+  const selectedHost = () => remoteIdentity(selection.getSnapshot().sessionId)?.hostId;
+  const remoteRecord = () => {
+    const hostId = selectedHost();
+    return hostId === void 0 ? void 0 : workspaceRecord(hostId);
+  };
+  const readEnvironments = function() {
+    const record = remoteRecord();
+    return record === void 0 ? originalEnvironmentSnapshot.call(environments) : record.environmentSource.getSnapshot();
+  };
+  const readUnavailable = function() {
+    const record = remoteRecord();
+    return record === void 0 ? originalUnavailableSnapshot.call(unavailableDirectories) : record.unavailableSource.getSnapshot();
+  };
+  Object.defineProperty(environments, "getSnapshot", { configurable: true, writable: true, value: readEnvironments });
+  Object.defineProperty(unavailableDirectories, "getSnapshot", { configurable: true, writable: true, value: readUnavailable });
+  patches.defer(() => {
+    if (environments.getSnapshot === readEnvironments) environments.getSnapshot = originalEnvironmentSnapshot;
+    if (unavailableDirectories.getSnapshot === readUnavailable) unavailableDirectories.getSnapshot = originalUnavailableSnapshot;
+  });
+  const refreshEnvironments = () => notify(model?.listeners);
+  const refreshUnavailable = () => notify(model?.unavailableListeners);
+  let followedHost;
+  let stopEnvironments;
+  let stopUnavailable;
+  const followSelection = () => {
+    const hostId = selectedHost();
+    if (hostId === followedHost) return;
+    followedHost = hostId;
+    stopEnvironments?.();
+    stopUnavailable?.();
+    stopEnvironments = void 0;
+    stopUnavailable = void 0;
+    if (hostId !== void 0) {
+      const record = workspaceRecord(hostId);
+      stopEnvironments = record.environmentSource.subscribe(refreshEnvironments);
+      stopUnavailable = record.unavailableSource.subscribe(refreshUnavailable);
+    }
+    refreshEnvironments();
+    refreshUnavailable();
+  };
+  patches.defer(selection.subscribe(followSelection));
+  followSelection();
+  patches.wrap(workspaces, "checkResources", async (next, resources) => {
+    const hostId = selectedHost();
+    if (hostId === void 0) return next(resources);
+    const record = workspaceRecord(hostId);
+    const sequence = ++record.directoryCheckSeq;
+    let result;
+    try {
+      result = await hostTransport(hostId).remote.workspace.checkResources({ resources });
+    } catch {
+      return false;
+    }
+    if (!result.ok) return false;
+    const gone = new Set((result.value?.unavailable ?? []).map((resource) => resource.path));
+    const nextUnavailable = new Set(record.unavailablePaths);
+    let changed = false;
+    for (const resource of resources) {
+      const path = resource?.path;
+      if (typeof path !== "string" || (record.directoryCheckedBy.get(path) ?? 0) > sequence) continue;
+      record.directoryCheckedBy.set(path, sequence);
+      if (gone.has(path)) {
+        if (!nextUnavailable.has(path)) {
+          nextUnavailable.add(path);
+          changed = true;
+        }
+      } else if (nextUnavailable.delete(path)) changed = true;
+    }
+    if (changed) record.setUnavailablePaths(nextUnavailable);
+    return true;
+  });
+  patches.wrap(workspaces, "updateEnvironment", async (next, environmentId, resources) => {
+    const parsed = remoteIdentity(environmentId);
+    if (parsed === void 0) return next(environmentId, resources);
+    const result = await hostTransport(parsed.hostId).remote.workspace.updateEnvironment({ environmentId: parsed.rawId, resources });
+    if (!result.ok) {
+      const error = new Error(result.error.message);
+      error.name = "WorkspaceCommandError";
+      error.rpcError = result.error;
+      throw error;
+    }
+    const environment = result.value.environment;
+    workspaceRecord(parsed.hostId).applyEnvironment(environment);
+    return { ...environment, environmentId: remoteId(parsed.hostId, environment.environmentId) };
+  });
+}
+
 // client/native-adapter.js
 var routedEndpoints = /* @__PURE__ */ new Set([
   "commands/execute",
@@ -5656,6 +5764,7 @@ function installNativeAdapter(ctx, runtime, native, lifetime, operations) {
     const parsed = remoteIdentity(id);
     return parsed === void 0 ? next(kind, id, action, callback) : runtime.whenAllowed(this.ctx, hostTransport(parsed.hostId).access.resource(kind, parsed.rawId, action), callback, `remote ${parsed.hostId} access`);
   });
+  installRemoteWorkspaceEnvironments(ctx, patches, workspaceRecord, hostTransport);
   native.routedEndpoints = [];
   for (const descriptor of ctx.typert.remotes.list()) {
     if (descriptor.invocation.kind !== "direct" || !routedEndpoints.has(`${descriptor.namespace}/${descriptor.method}`)) continue;
@@ -6356,6 +6465,7 @@ function createPlugin(runtime) {
       [${MARK}="dialogActions"] button[type=submit]{background:var(--dsw-alias-brand-primary,#4c6ef5);border-color:transparent;color:#fff}
       [${MARK}="dialogActions"] button:disabled{opacity:.5;cursor:default}
       [${MARK}="dialogError"]{margin-top:8px;color:#c92a2a;white-space:pre-wrap}
+      [${MARK}="dialogMessage"]{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary,#aaa)}
       [${MARK}="pathField"]{position:relative}
       [${MARK}="pathViewport"]{height:min(180px,25vh);margin-top:5px;border:1px solid var(--dsw-alias-border-l1,#444);border-radius:7px;overflow:hidden}
       [${MARK}="pathSuggestions"]{height:100%;overflow:auto}
@@ -6459,20 +6569,13 @@ function createPlugin(runtime) {
         sessions: workspaceSessions
       });
     }
-    const byCwd = /* @__PURE__ */ new Map();
-    for (const session of sessions) {
-      if (matched.has(session.sessionId)) continue;
-      const cwd = typeof session.cwd === "string" ? session.cwd : "";
-      const key = cwd === "" ? "(unknown)" : cwd;
-      if (!byCwd.has(key)) byCwd.set(key, { key, cwd, sessions: [] });
-      byCwd.get(key).sessions.push(session);
-    }
-    for (const group of byCwd.values()) {
+    const ungrouped = sessions.filter((session) => !matched.has(session.sessionId));
+    if (ungrouped.length > 0) {
       groups.push({
-        key: `cwd:${group.key}`,
-        cwd: group.cwd,
-        title: workspaceTitle(group.cwd),
-        sessions: group.sessions
+        key: "ungrouped",
+        cwd: "",
+        title: "\u672A\u5206\u7EC4",
+        sessions: ungrouped
       });
     }
     return groups;
@@ -6583,13 +6686,28 @@ function createPlugin(runtime) {
       const workspaceExpanded = state.expandedWorkspaces.has(`${host.id}:${workspace.key}`);
       setWorkspaceExpanded(workspaceRow, workspaceExpanded);
       if (workspace.workspaceId !== void 0) {
-        const actionTemplate = workspaceTemplate?.querySelector('[class*="_rowActions"] button:last-child');
+        const actionButtons = [...workspaceTemplate?.querySelectorAll('[class*="_rowActions"] button') ?? []];
+        const actionTemplate = actionButtons.find((button) => /新建会话|new session/i.test(button.getAttribute("aria-label") ?? ""));
         const action = actionButton("+", "\u5728\u6B64\u5DE5\u4F5C\u533A\u65B0\u5EFA\u8FDC\u7A0B\u4F1A\u8BDD", () => state.native.ctx.uiWorkspace.startSession(nativeId(host.id, workspace.workspaceId)), actionTemplate ?? void 0);
+        for (const name of ["data-context-menu-trigger", "data-context-menu-opener", "data-context-menu-target", "aria-haspopup", "aria-expanded"]) action.removeAttribute(name);
+        const title = workspace.title ?? workspaceTitle(workspace.cwd);
+        const remove = actionButton("\xD7", "\u79FB\u9664\u8FDC\u7A0B\u5DE5\u4F5C\u533A\uFF08\u4FDD\u7559\u4F1A\u8BDD\u548C\u6587\u4EF6\uFF09", () => showConfirmDialog({
+          title: "\u79FB\u9664\u8FDC\u7A0B\u5DE5\u4F5C\u533A",
+          message: `\u5C06\u4ECE ${host.label} \u7684\u4FA7\u680F\u79FB\u9664\u5DE5\u4F5C\u533A\u201C${title}\u201D\u3002
+
+\u4E0D\u4F1A\u5220\u9664\u8FDC\u7AEF\u6587\u4EF6\u5939\u6216\u4F1A\u8BDD\uFF1B\u8FD9\u4E9B\u4F1A\u8BDD\u5C06\u663E\u793A\u5728\u201C\u672A\u5206\u7EC4\u201D\u4E0B\u3002`,
+          confirmText: "\u79FB\u9664\u5DE5\u4F5C\u533A",
+          onConfirm: async () => {
+            const ctx = state.native.ctx;
+            if (ctx === void 0) throw new Error("\u8FDC\u7A0B\u673A\u5668\u63D2\u4EF6\u5C1A\u672A\u5C31\u7EEA");
+            await ctx.workspaces.delete(nativeId(host.id, workspace.workspaceId));
+          }
+        }));
         const actions = workspaceTemplate?.querySelector('[class*="_rowActions"]')?.cloneNode(false);
         if (actions !== void 0) {
-          actions.append(action);
+          actions.append(action, remove);
           workspaceRow.append(actions);
-        } else workspaceRow.append(action);
+        } else workspaceRow.append(action, remove);
       }
       workspaceRow.hidden = !hostExpanded;
       group.append(workspaceRow);
@@ -6804,6 +6922,70 @@ function createPlugin(runtime) {
     state.dialog?.remove();
     state.dialog = void 0;
   }
+  function showConfirmDialog({ title, message, confirmText, onConfirm }) {
+    closeDialog();
+    const backdrop = document.createElement("div");
+    backdrop.setAttribute(MARK, "dialogBackdrop");
+    const panel = document.createElement("div");
+    panel.setAttribute(MARK, "dialog");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+    panel.setAttribute("aria-label", title);
+    const heading = document.createElement("h3");
+    heading.textContent = title;
+    const body = document.createElement("p");
+    body.setAttribute(MARK, "dialogMessage");
+    body.textContent = message;
+    const error = document.createElement("div");
+    error.setAttribute(MARK, "dialogError");
+    error.hidden = true;
+    error.setAttribute("role", "alert");
+    const actions = document.createElement("div");
+    actions.setAttribute(MARK, "dialogActions");
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.textContent = "\u53D6\u6D88";
+    const confirm = document.createElement("button");
+    confirm.type = "button";
+    confirm.textContent = confirmText;
+    actions.append(cancel, confirm);
+    panel.append(heading, body, error, actions);
+    backdrop.append(panel);
+    let busy = false;
+    cancel.onclick = () => {
+      if (!busy) closeDialog();
+    };
+    confirm.onclick = async () => {
+      if (busy) return;
+      busy = true;
+      cancel.disabled = true;
+      confirm.disabled = true;
+      error.hidden = true;
+      try {
+        await onConfirm();
+        if (state.dialog === backdrop) closeDialog();
+      } catch (failure) {
+        error.hidden = false;
+        error.textContent = failure instanceof Error ? failure.message : String(failure);
+      } finally {
+        busy = false;
+        cancel.disabled = false;
+        confirm.disabled = false;
+      }
+    };
+    backdrop.onclick = (event) => {
+      if (event.target === backdrop && !busy) closeDialog();
+    };
+    backdrop.onkeydown = (event) => {
+      if (event.key === "Escape" && !busy) {
+        event.preventDefault();
+        closeDialog();
+      }
+    };
+    document.body.append(backdrop);
+    state.dialog = backdrop;
+    cancel.focus();
+  }
   function showDialog(options) {
     closeDialog();
     const backdrop = document.createElement("div");
@@ -6991,13 +7173,62 @@ function createPlugin(runtime) {
   function workspaceRecord(hostId) {
     let record = state.workspaces.get(hostId);
     if (record === void 0) {
-      record = { hostId, items: [], archivedSessionIds: [], pinnedSessionIds: [], socket: void 0, timer: void 0, listeners: /* @__PURE__ */ new Set() };
+      record = {
+        hostId,
+        items: [],
+        environments: [],
+        unavailablePaths: /* @__PURE__ */ new Set(),
+        environmentSnapshot: void 0,
+        directoryCheckSeq: 0,
+        directoryCheckedBy: /* @__PURE__ */ new Map(),
+        archivedSessionIds: [],
+        pinnedSessionIds: [],
+        socket: void 0,
+        timer: void 0,
+        listeners: /* @__PURE__ */ new Set(),
+        environmentListeners: /* @__PURE__ */ new Set(),
+        unavailableListeners: /* @__PURE__ */ new Set()
+      };
       record.source = {
-        getSnapshot: () => record.snapshot ??= { items: [], archivedSessionIds: [], pinnedSessionIds: [], state: "loading", phase: "pending", error: null },
+        getSnapshot: () => record.snapshot ??= { items: [], environments: [], archivedSessionIds: [], pinnedSessionIds: [], state: "loading", phase: "pending", error: null },
         subscribe: (listener) => {
           record.listeners.add(listener);
           return () => record.listeners.delete(listener);
         }
+      };
+      record.environmentSource = {
+        getSnapshot: () => record.environmentSnapshot ??= record.environments.map((environment) => ({
+          ...environment,
+          environmentId: nativeId(record.hostId, environment.environmentId)
+        })),
+        subscribe: (listener) => {
+          record.environmentListeners.add(listener);
+          return () => record.environmentListeners.delete(listener);
+        }
+      };
+      record.unavailableSource = {
+        getSnapshot: () => record.unavailablePaths,
+        subscribe: (listener) => {
+          record.unavailableListeners.add(listener);
+          return () => record.unavailableListeners.delete(listener);
+        }
+      };
+      record.applyEnvironment = (environment) => {
+        if (environment?.environmentId === void 0) return;
+        const index = record.environments.findIndex((item) => item.environmentId === environment.environmentId);
+        record.environments = index === -1 ? [...record.environments, environment] : record.environments.map((item, itemIndex) => itemIndex === index ? environment : item);
+        record.environmentSnapshot = void 0;
+        for (const listener of record.environmentListeners) listener();
+      };
+      record.removeEnvironment = (environmentId) => {
+        if (!record.environments.some((item) => item.environmentId === environmentId)) return;
+        record.environments = record.environments.filter((item) => item.environmentId !== environmentId);
+        record.environmentSnapshot = void 0;
+        for (const listener of record.environmentListeners) listener();
+      };
+      record.setUnavailablePaths = (paths) => {
+        record.unavailablePaths = paths;
+        for (const listener of record.unavailableListeners) listener();
       };
       state.workspaces.set(hostId, record);
     }
@@ -7005,8 +7236,11 @@ function createPlugin(runtime) {
   }
   function applyWorkspaceState(record, baseline) {
     record.items = Array.isArray(baseline?.items) ? baseline.items : [];
+    record.environments = Array.isArray(baseline?.environments) ? baseline.environments : [];
+    record.environmentSnapshot = void 0;
     record.archivedSessionIds = Array.isArray(baseline?.archivedSessionIds) ? baseline.archivedSessionIds : [];
     record.pinnedSessionIds = Array.isArray(baseline?.pinnedSessionIds) ? baseline.pinnedSessionIds : [];
+    for (const listener of record.environmentListeners) listener();
   }
   function applyWorkspaceFrame(record, value) {
     if (value === void 0 || value === null) return;
@@ -7037,13 +7271,19 @@ function createPlugin(runtime) {
       record.archivedSessionIds = Array.isArray(value.archivedSessionIds) ? value.archivedSessionIds : [];
     } else if (value.type === "pinned") {
       record.pinnedSessionIds = Array.isArray(value.pinnedSessionIds) ? value.pinnedSessionIds : [];
+    } else if (value.type === "environment") {
+      record.applyEnvironment(value.environment);
+    } else if (value.type === "environmentRemoved") {
+      record.removeEnvironment(value.environmentId);
     }
     record.snapshot = {
       items: record.items.map((workspace) => ({
         ...workspace,
         workspaceId: nativeId(record.hostId, workspace.workspaceId),
+        ...workspace.defaultEnvironmentId === void 0 ? {} : { defaultEnvironmentId: nativeId(record.hostId, workspace.defaultEnvironmentId) },
         sessionIds: workspace.sessionIds.map((id) => nativeId(record.hostId, id))
       })),
+      environments: record.environmentSource.getSnapshot(),
       archivedSessionIds: record.archivedSessionIds.map((id) => nativeId(record.hostId, id)),
       pinnedSessionIds: record.pinnedSessionIds.map((id) => nativeId(record.hostId, id)),
       state: "idle",

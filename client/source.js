@@ -137,6 +137,7 @@ export default function createPlugin(runtime) {
       [${MARK}="dialogActions"] button[type=submit]{background:var(--dsw-alias-brand-primary,#4c6ef5);border-color:transparent;color:#fff}
       [${MARK}="dialogActions"] button:disabled{opacity:.5;cursor:default}
       [${MARK}="dialogError"]{margin-top:8px;color:#c92a2a;white-space:pre-wrap}
+      [${MARK}="dialogMessage"]{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary,#aaa)}
       [${MARK}="pathField"]{position:relative}
       [${MARK}="pathViewport"]{height:min(180px,25vh);margin-top:5px;border:1px solid var(--dsw-alias-border-l1,#444);border-radius:7px;overflow:hidden}
       [${MARK}="pathSuggestions"]{height:100%;overflow:auto}
@@ -245,20 +246,13 @@ export default function createPlugin(runtime) {
         sessions: workspaceSessions,
       })
     }
-    const byCwd = new Map()
-    for (const session of sessions) {
-      if (matched.has(session.sessionId)) continue
-      const cwd = typeof session.cwd === 'string' ? session.cwd : ''
-      const key = cwd === '' ? '(unknown)' : cwd
-      if (!byCwd.has(key)) byCwd.set(key, { key, cwd, sessions: [] })
-      byCwd.get(key).sessions.push(session)
-    }
-    for (const group of byCwd.values()) {
+    const ungrouped = sessions.filter(session => !matched.has(session.sessionId))
+    if (ungrouped.length > 0) {
       groups.push({
-        key: `cwd:${group.key}`,
-        cwd: group.cwd,
-        title: workspaceTitle(group.cwd),
-        sessions: group.sessions,
+        key: 'ungrouped',
+        cwd: '',
+        title: '未分组',
+        sessions: ungrouped,
       })
     }
     return groups
@@ -370,13 +364,26 @@ export default function createPlugin(runtime) {
       const workspaceExpanded = state.expandedWorkspaces.has(`${host.id}:${workspace.key}`)
       setWorkspaceExpanded(workspaceRow, workspaceExpanded)
       if (workspace.workspaceId !== undefined) {
-        const actionTemplate = workspaceTemplate?.querySelector('[class*="_rowActions"] button:last-child')
+        const actionButtons = [...(workspaceTemplate?.querySelectorAll('[class*="_rowActions"] button') ?? [])]
+        const actionTemplate = actionButtons.find(button => /新建会话|new session/i.test(button.getAttribute('aria-label') ?? ''))
         const action = actionButton('+', '在此工作区新建远程会话', () => state.native.ctx.uiWorkspace.startSession(nativeId(host.id, workspace.workspaceId)), actionTemplate ?? undefined)
+        for (const name of ['data-context-menu-trigger','data-context-menu-opener','data-context-menu-target','aria-haspopup','aria-expanded']) action.removeAttribute(name)
+        const title = workspace.title ?? workspaceTitle(workspace.cwd)
+        const remove = actionButton('×', '移除远程工作区（保留会话和文件）', () => showConfirmDialog({
+          title: '移除远程工作区',
+          message: `将从 ${host.label} 的侧栏移除工作区“${title}”。\n\n不会删除远端文件夹或会话；这些会话将显示在“未分组”下。`,
+          confirmText: '移除工作区',
+          onConfirm: async () => {
+            const ctx = state.native.ctx
+            if (ctx === undefined) throw new Error('远程机器插件尚未就绪')
+            await ctx.workspaces.delete(nativeId(host.id, workspace.workspaceId))
+          },
+        }))
         const actions = workspaceTemplate?.querySelector('[class*="_rowActions"]')?.cloneNode(false)
         if (actions !== undefined) {
-          actions.append(action)
+          actions.append(action, remove)
           workspaceRow.append(actions)
-        } else workspaceRow.append(action)
+        } else workspaceRow.append(action, remove)
       }
       workspaceRow.hidden = !hostExpanded
       group.append(workspaceRow)
@@ -585,6 +592,64 @@ export default function createPlugin(runtime) {
     state.dialog = undefined
   }
 
+  function showConfirmDialog({ title, message, confirmText, onConfirm }) {
+    closeDialog()
+    const backdrop = document.createElement('div')
+    backdrop.setAttribute(MARK, 'dialogBackdrop')
+    const panel = document.createElement('div')
+    panel.setAttribute(MARK, 'dialog')
+    panel.setAttribute('role', 'dialog')
+    panel.setAttribute('aria-modal', 'true')
+    panel.setAttribute('aria-label', title)
+    const heading = document.createElement('h3')
+    heading.textContent = title
+    const body = document.createElement('p')
+    body.setAttribute(MARK, 'dialogMessage')
+    body.textContent = message
+    const error = document.createElement('div')
+    error.setAttribute(MARK, 'dialogError')
+    error.hidden = true
+    error.setAttribute('role', 'alert')
+    const actions = document.createElement('div')
+    actions.setAttribute(MARK, 'dialogActions')
+    const cancel = document.createElement('button')
+    cancel.type = 'button'
+    cancel.textContent = '取消'
+    const confirm = document.createElement('button')
+    confirm.type = 'button'
+    confirm.textContent = confirmText
+    actions.append(cancel, confirm)
+    panel.append(heading, body, error, actions)
+    backdrop.append(panel)
+    let busy = false
+    cancel.onclick = () => { if (!busy) closeDialog() }
+    confirm.onclick = async () => {
+      if (busy) return
+      busy = true
+      cancel.disabled = true
+      confirm.disabled = true
+      error.hidden = true
+      try {
+        await onConfirm()
+        if (state.dialog === backdrop) closeDialog()
+      } catch (failure) {
+        error.hidden = false
+        error.textContent = failure instanceof Error ? failure.message : String(failure)
+      } finally {
+        busy = false
+        cancel.disabled = false
+        confirm.disabled = false
+      }
+    }
+    backdrop.onclick = event => { if (event.target === backdrop && !busy) closeDialog() }
+    backdrop.onkeydown = event => {
+      if (event.key === 'Escape' && !busy) { event.preventDefault(); closeDialog() }
+    }
+    document.body.append(backdrop)
+    state.dialog = backdrop
+    cancel.focus()
+  }
+
   function showDialog(options) {
     closeDialog()
     const backdrop = document.createElement('div')
@@ -771,10 +836,55 @@ export default function createPlugin(runtime) {
   function workspaceRecord(hostId) {
     let record = state.workspaces.get(hostId)
     if (record === undefined) {
-      record = { hostId, items: [], archivedSessionIds: [], pinnedSessionIds: [], socket: undefined, timer: undefined, listeners: new Set() }
+      record = {
+        hostId,
+        items: [],
+        environments: [],
+        unavailablePaths: new Set(),
+        environmentSnapshot: undefined,
+        directoryCheckSeq: 0,
+        directoryCheckedBy: new Map(),
+        archivedSessionIds: [],
+        pinnedSessionIds: [],
+        socket: undefined,
+        timer: undefined,
+        listeners: new Set(),
+        environmentListeners: new Set(),
+        unavailableListeners: new Set(),
+      }
       record.source = {
-        getSnapshot: () => record.snapshot ??= { items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'loading', phase: 'pending', error: null },
+        getSnapshot: () => record.snapshot ??= { items: [], environments: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'loading', phase: 'pending', error: null },
         subscribe: listener => { record.listeners.add(listener); return () => record.listeners.delete(listener) },
+      }
+      record.environmentSource = {
+        getSnapshot: () => record.environmentSnapshot ??= record.environments.map(environment => ({
+          ...environment,
+          environmentId: nativeId(record.hostId, environment.environmentId),
+        })),
+        subscribe: listener => { record.environmentListeners.add(listener); return () => record.environmentListeners.delete(listener) },
+      }
+      record.unavailableSource = {
+        getSnapshot: () => record.unavailablePaths,
+        subscribe: listener => { record.unavailableListeners.add(listener); return () => record.unavailableListeners.delete(listener) },
+      }
+      record.applyEnvironment = environment => {
+        if (environment?.environmentId === undefined) return
+        const index = record.environments.findIndex(item => item.environmentId === environment.environmentId)
+        record.environments = index === -1
+          ? [...record.environments, environment]
+          : record.environments.map((item, itemIndex) => itemIndex === index ? environment : item)
+        record.environmentSnapshot = undefined
+        for (const listener of record.environmentListeners) listener()
+      }
+      record.removeEnvironment = environmentId => {
+        if (!record.environments.some(item => item.environmentId === environmentId)) return
+        record.environments = record.environments.filter(item => item.environmentId !== environmentId)
+        record.environmentSnapshot = undefined
+        for (const listener of record.environmentListeners) listener()
+      }
+      record.setUnavailablePaths = paths => {
+        record.unavailablePaths = paths
+        for (const listener of record.unavailableListeners) listener()
       }
       state.workspaces.set(hostId, record)
     }
@@ -783,8 +893,11 @@ export default function createPlugin(runtime) {
 
   function applyWorkspaceState(record, baseline) {
     record.items = Array.isArray(baseline?.items) ? baseline.items : []
+    record.environments = Array.isArray(baseline?.environments) ? baseline.environments : []
+    record.environmentSnapshot = undefined
     record.archivedSessionIds = Array.isArray(baseline?.archivedSessionIds) ? baseline.archivedSessionIds : []
     record.pinnedSessionIds = Array.isArray(baseline?.pinnedSessionIds) ? baseline.pinnedSessionIds : []
+    for (const listener of record.environmentListeners) listener()
   }
 
   function applyWorkspaceFrame(record, value) {
@@ -813,13 +926,19 @@ export default function createPlugin(runtime) {
       record.archivedSessionIds = Array.isArray(value.archivedSessionIds) ? value.archivedSessionIds : []
     } else if (value.type === 'pinned') {
       record.pinnedSessionIds = Array.isArray(value.pinnedSessionIds) ? value.pinnedSessionIds : []
+    } else if (value.type === 'environment') {
+      record.applyEnvironment(value.environment)
+    } else if (value.type === 'environmentRemoved') {
+      record.removeEnvironment(value.environmentId)
     }
     record.snapshot = {
       items: record.items.map(workspace => ({
         ...workspace,
         workspaceId: nativeId(record.hostId, workspace.workspaceId),
+        ...(workspace.defaultEnvironmentId === undefined ? {} : { defaultEnvironmentId: nativeId(record.hostId, workspace.defaultEnvironmentId) }),
         sessionIds: workspace.sessionIds.map(id => nativeId(record.hostId, id)),
       })),
+      environments: record.environmentSource.getSnapshot(),
       archivedSessionIds: record.archivedSessionIds.map(id => nativeId(record.hostId, id)),
       pinnedSessionIds: record.pinnedSessionIds.map(id => nativeId(record.hostId, id)),
       state: 'idle', phase: 'ready', error: null,

@@ -6,13 +6,14 @@
 
 ## 使用
 
-1. 在本地 DSH 的插件管理器中安装 `https://github.com/Castleeee/dsh-remote-hosts/releases/download/v0.0.7/dsh-remote-hosts-0.0.7.tgz`，重启目标 profile。也可以从 [Releases](https://github.com/Castleeee/dsh-remote-hosts/releases) 下载 `.tgz` 文件安装。
+1. 在本地 DSH 的插件管理器中安装 `https://github.com/Castleeee/dsh-remote-hosts/releases/download/v0.0.8/dsh-remote-hosts-0.0.8.tgz`，重启目标 profile。也可以从 [Releases](https://github.com/Castleeee/dsh-remote-hosts/releases) 下载 `.tgz` 文件安装。
 2. 打开侧栏“机器管理”，直接选择 `~/.ssh/config` 中的机器连接。
    管理窗口显示当前连接状态。连接失败时可以重新连接，或断开并从侧栏移除；断开会保留 SSH 配置，稍后仍可连接。
 3. 添加新机器时输入 `ssh root@host -p 22` 或 `root@host -p22`。配置写入同一 SSH 文件，VS Code 可以直接使用。
 4. SSH 需要密码、密钥口令或主机指纹确认时，界面才显示认证输入。密码不保存。
 5. 连接时先通过 SSH 检查远端环境。需要安装时显示内容、版本和目录，点击“安装并连接”后才执行；尚未确认时拒绝或关闭窗口会结束本次连接。安装阶段显示“安装中…”及取消安装的 `×` 按钮；确认后关闭窗口会继续在后台执行，重新打开可查看进度或取消。安装完成后取得认证信息并分配转发端口。展开机器标题，在工作区下面打开或新建会话。机器旁边的 `+` 创建远程工作区，工作区旁边的按钮创建会话。
 6. 连接时发现插件托管的远端 DSH 低于目标版本，先显示“升级确认”，列出当前版本、目标版本、程序目录和会保留的 `DSH_HOME`。点击“升级并连接”后才下载、停止旧服务、切换版本并重启；下载阶段可取消，关闭窗口后会继续在后台执行。点击“暂不升级”不会修改远端。升级需要远端可用的 Node.js ≥`24.9.0` 和 npm；检测到多个运行服务或非插件托管的运行服务时不会自动停止它们，会提示先手动处理。已连接但版本过旧的机器会标记“版本过旧”，并提供“升级远端”按钮。
+7. 远端工作区行悬停后显示“新建会话”和“移除工作区”。移除会先确认，只取消远端工作区的注册，不删除远端文件夹或会话；其中的会话会移到“未分组”，即使工作区目录已不存在也可以移除。会话面板的“环境”使用远端工作区环境和远端目录检查，不会用本机路径判断远端目录是否可用。
 
 SSH 复用 `~/.ssh/config` 及 Include 文件，系统 OpenSSH 处理 Host、Match、IdentityFile、ProxyJump、端口和保活设置。插件不覆盖 `ServerAliveInterval`、`ServerAliveCountMax` 或 `ConnectTimeout`。读取列表不会连接其他机器；插件只管理自己创建的 SSH 进程。
 
@@ -43,6 +44,8 @@ DSH 连接信息保存在 `$DSH_HOME/remote-hosts.json`，文件权限为 `0600`
 ## 侧栏注入与兼容
 
 原生侧栏目前没有可追加机器组的扩展入口。插件通过 `compatibility.js` 中的 `_sidebarCol`、`[role="tree"]`、`_groupSection` 和 `[data-row-key^="session:"]` 等锚点定位原生结构，复用原生行的样式，在全部本地分组后插入带 `data-dsh-remote-hosts` 标记的节点。本地来源过滤远程身份，远程节点位于原生动画列表外；本地与远端分别维护选择及折叠状态。
+
+远端会话按远端工作区注册表分组；已移除工作区的会话、尚未归入工作区的会话统一显示在“未分组”。远端工作区行的移除确认调用远端 `workspace/delete`，不要求目录仍存在。环境数据从远端 `workspace/follow` 的 `environments`、`environment`、`environmentRemoved` 帧同步；会话面板的 `workspace/checkResources` 和 `workspace/updateEnvironment` 在选中远端会话时路由到对应机器，本地选择仍读取本机 Workspace Controller。
 
 MutationObserver 观察侧栏内部和外层容器的直接子节点，原生结构重新挂载时恢复插件节点。稳定数据比较跳过无变化的刷新；变化的机器分组通过 morphdom 按会话身份更新，保留现有节点和焦点。会话列表订阅驱动远程摘要同步。聊天使用原生 conversation；版本或必要接口不兼容时明确报错，初始化失败时释放已经安装的适配。
 

@@ -2,6 +2,7 @@ import { Lifetime } from './lifetime.js'
 import { remoteIdentity, remoteInvocationIdentity } from './transport.js'
 import { installRemoteAgentPresets } from './remote-agent-presets.js'
 import { installRemoteWorkspacePicker } from './remote-workspace-picker.js'
+import { installRemoteWorkspaceEnvironments } from './remote-workspace-environments.js'
 import { adaptSlot } from './slot-adapter.js'
 
 // 仅处理原生根上下文确实调用、且带有会话或工作区身份的命名空间。
@@ -139,6 +140,7 @@ export function installNativeAdapter(ctx, runtime, native, lifetime, operations)
     return parsed === undefined ? next(kind, id, action, callback)
       : runtime.whenAllowed(this.ctx, hostTransport(parsed.hostId).access.resource(kind, parsed.rawId, action), callback, `remote ${parsed.hostId} access`)
   })
+  installRemoteWorkspaceEnvironments(ctx, patches, workspaceRecord, hostTransport)
 
   native.routedEndpoints = []
   for (const descriptor of ctx.typert.remotes.list()) {

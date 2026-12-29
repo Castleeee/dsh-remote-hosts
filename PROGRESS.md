@@ -2,6 +2,13 @@
 
 2026-12-29，本机适配官方 DSH `0.4.0-rc.1`，构建数据层、远端自动安装和升级目标同为 `0.4.0-rc.1`。源码位置：`/Users/jack/code/dddd/dsh-remote-hosts`。下方 2026-11-19 起的记录保留当时针对 `0.2.2-rc.1`、`0.2.2-rc.3` 的验收历史。
 
+## 远端工作区移除与环境检查
+
+- DSH 0.4 的 Workspace 增加了环境资源。插件的远端工作区快照保留 `defaultEnvironmentId`，并从 `workspace/follow` 处理 `environments`、`environment`、`environmentRemoved`；`client/remote-workspace-environments.js` 让 Workspace Controller 的环境和不可用目录读取跟随当前选中的远端会话，并把 `workspace/checkResources`、`workspace/updateEnvironment` 路由到远端。本地选择仍委托本机原实现，停用插件时恢复原 `getSnapshot` 和订阅。
+- 远端侧栏工作区行提供带确认的“移除远程工作区”按钮，调用远端 `workspace/delete`。该操作只取消工作区注册，保留远端文件夹和会话；工作区注册移除后，其会话归入统一的“未分组”，不再按旧 `cwd` 重新形成无法移除的工作区行。原生工作区行使用正确的新建会话图标模板。
+- 真实浏览器和远端验证（隔离 DSH `0.4.0-rc.1` 本地 Web profile 与隔离远端 DSH `0.4.0-rc.1`，日志 `.verification/workspace-environment.log`）：选中远端会话后环境 ID 带远端前缀且资源来自远端；远端存在而本机不存在的目录检查后保持可用；删除远端目录后同一检查标记不可用；确认移除目录缺失的工作区后侧栏行消失，其会话仍存在并进入“未分组”（93 → 94）；插件停用再启用后环境读取覆盖恢复并重新安装，本地会话仍读取本机环境。另验证远端 `updateEnvironment` 返回带前缀的环境 ID、更新环境订阅且不写入本机模型。
+- 基础回归：`npm test` 13 项通过，新增远端工作区环境、资源检查、更新和停用恢复的单元测试。
+
 ## 远端版本检查与确认升级
 
 - `lib/version.js` 统一远端目标版本、语义版本比较和远端启动页的版本读取。连接前的 `bootstrap.sh probe` 读取已安装或运行中的 DSH `package.json`；gateway 在 token 换 cookie 后读取远端启动页的 `__DSH_BOOT__.release.version`，向管理窗口和 `/status` 报告 `remoteVersion`、`versionStatus`。

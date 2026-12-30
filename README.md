@@ -6,7 +6,7 @@
 
 ## 使用
 
-1. 在本地 DSH 的插件管理器中安装 `https://github.com/Castleeee/dsh-remote-hosts/releases/download/v0.0.8/dsh-remote-hosts-0.0.8.tgz`，重启目标 profile。也可以从 [Releases](https://github.com/Castleeee/dsh-remote-hosts/releases) 下载 `.tgz` 文件安装。
+1. 在本地 DSH 的插件管理器中安装 `https://github.com/Castleeee/dsh-remote-hosts/releases/download/v0.0.9/dsh-remote-hosts-0.0.9.tgz`，重启目标 profile。也可以从 [Releases](https://github.com/Castleeee/dsh-remote-hosts/releases) 下载 `.tgz` 文件安装。
 2. 打开侧栏“机器管理”，直接选择 `~/.ssh/config` 中的机器连接。
    管理窗口显示当前连接状态。连接失败时可以重新连接，或断开并从侧栏移除；断开会保留 SSH 配置，稍后仍可连接。
 3. 添加新机器时输入 `ssh root@host -p 22` 或 `root@host -p22`。配置写入同一 SSH 文件，VS Code 可以直接使用。
@@ -14,6 +14,7 @@
 5. 连接时先通过 SSH 检查远端环境。需要安装时显示内容、版本和目录，点击“安装并连接”后才执行；尚未确认时拒绝或关闭窗口会结束本次连接。安装阶段显示“安装中…”及取消安装的 `×` 按钮；确认后关闭窗口会继续在后台执行，重新打开可查看进度或取消。安装完成后取得认证信息并分配转发端口。展开机器标题，在工作区下面打开或新建会话。机器旁边的 `+` 创建远程工作区，工作区旁边的按钮创建会话。
 6. 连接时发现插件托管的远端 DSH 低于目标版本，先显示“升级确认”，列出当前版本、目标版本、程序目录和会保留的 `DSH_HOME`。点击“升级并连接”后才下载、停止旧服务、切换版本并重启；下载阶段可取消，关闭窗口后会继续在后台执行。点击“暂不升级”不会修改远端。升级需要远端可用的 Node.js ≥`24.9.0` 和 npm；检测到多个运行服务或非插件托管的运行服务时不会自动停止它们，会提示先手动处理。已连接但版本过旧的机器会标记“版本过旧”，并提供“升级远端”按钮。
 7. 远端工作区行悬停后显示“新建会话”和“移除工作区”。移除会先确认，只取消远端工作区的注册，不删除远端文件夹或会话；其中的会话会移到“未分组”，即使工作区目录已不存在也可以移除。会话面板的“环境”使用远端工作区环境和远端目录检查，不会用本机路径判断远端目录是否可用。
+8. 远端会话的模型目录来自远端 DSH；本机模型凭据不会自动同步到远端。如果远端没有配置可用的模型提供方或凭据，输入框会显示“请选择模型”，已有消息记录也会保留缺少凭据的失败原因。请在远端 DSH 的模型设置中配置后再发送消息。
 
 SSH 复用 `~/.ssh/config` 及 Include 文件，系统 OpenSSH 处理 Host、Match、IdentityFile、ProxyJump、端口和保活设置。插件不覆盖 `ServerAliveInterval`、`ServerAliveCountMax` 或 `ConnectTimeout`。读取列表不会连接其他机器；插件只管理自己创建的 SSH 进程。
 

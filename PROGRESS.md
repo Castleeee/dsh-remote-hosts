@@ -2,6 +2,14 @@
 
 2026-12-29，本机适配官方 DSH `0.4.0-rc.1`，构建数据层、远端自动安装和升级目标同为 `0.4.0-rc.1`。源码位置：`/Users/jack/code/dddd/dsh-remote-hosts`。下方 2026-11-19 起的记录保留当时针对 `0.2.2-rc.1`、`0.2.2-rc.3` 的验收历史。
 
+## 远端会话白屏与模型目录
+
+- DSH 0.4 的官方 Conversation 仅在会话引用保留 `conversation` facet 时组装消息。远端引用计数此前只记录 `retainedBy`、忽略 `facets`，导致远端会话的标题和输入框正常但消息区白屏；现已按引用统计 `retainedFacets`。
+- 远端模型目录按 DSH 0.4 的 `ModelDirectory` 构造契约修正：提交选择使用 `selectModel(selection)` 回调，普通远端会话没有伪 subagent 地址，模型目录通过每台机器的远端模型 catalog 加载。
+- 真实 DSH `0.4.0-rc.1` 隔离 Web lab 连接真实远端 `tztnas-cj-dev`（只读）验证，日志 `.verification/remote-chat-facets.log`：远端会话 `activeTargets` 包含 `chat`，`retainedFacets.conversation=2`，29 条事件的消息历史实际渲染，模型目录加载完成且无错误。修复前同一会话只有白色消息区；修复后可见历史消息和失败原因。
+- 该远端当前没有配置任何模型提供方/凭据（模型分组为 0，历史消息报 `deepseek-official` 缺少 API Key）。白屏修复不等同于远端模型可用；插件不会自动复制本机 API Key，需在远端 DSH 配置模型。
+- 基础回归：`npm test` 13 项通过，`npm run build` 通过。
+
 ## 远端工作区移除与环境检查
 
 - DSH 0.4 的 Workspace 增加了环境资源。插件的远端工作区快照保留 `defaultEnvironmentId`，并从 `workspace/follow` 处理 `environments`、`environment`、`environmentRemoved`；`client/remote-workspace-environments.js` 让 Workspace Controller 的环境和不可用目录读取跟随当前选中的远端会话，并把 `workspace/checkResources`、`workspace/updateEnvironment` 路由到远端。本地选择仍委托本机原实现，停用插件时恢复原 `getSnapshot` 和订阅。

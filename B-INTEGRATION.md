@@ -25,11 +25,12 @@
 ## 原生界面来源
 
 - `sessions.list` 添加远程摘要，`retainedBy.mainView` 驱动原生中心区域。
+- 远端 `sessions.retain/using` 保留官方 DSH 0.4 的引用 facet 集合，`retainInfo.retainedFacets.conversation` 随主视图和侧栏引用计数。官方 Conversation 只有在该 facet 被保留时才从事件窗口组装消息；缺少这项计数会出现标题和输入框存在但对话区白屏。
 - 原生 sidebar.workspaces 的 inject 来源仅过滤远程摘要，保留原组件、工作区来源、动作、子插槽及持久状态；远程 DOM 追加在原生动画列表外。
 - `uiWorkspace.openSession` 打开远程身份；原生 React 使用稳定的 SessionBinding。
 - `uiSession.provide` 提供该机器的工作区快照，使新建远程空会话的工作区标签和 composer 可用。没有选中会话时保留 root 工作区来源。
 - 远端工作区快照保留 `defaultEnvironmentId`，并从 `workspace/follow` 同步 `environments`、`environment`、`environmentRemoved` 帧。`client/remote-workspace-environments.js` 让 Workspace Controller 的环境与不可用目录读取跟随当前选中的远端 Session；`workspace/checkResources` 和 `workspace/updateEnvironment` 在远端选择时路由到该机器，不把远端目录拿到本机检查，也不把远端环境写入本机模型。远端侧栏工作区行提供带确认的移除操作，调用远端 `workspace/delete`；注册移除后其会话进入统一“未分组”，不会按旧 `cwd` 重新生成工作区行。
-- 每台机器复用官方模型 catalog 类；通过宿主公开导出的 ModelDirectory 构造远程目录，目录随会话作用域释放，模型投影来自远端。
+- 每台机器复用官方模型 catalog 类；通过宿主公开导出的 ModelDirectory 构造远程目录，使用 DSH 0.4 的 `selectModel(selection)` 回调、普通会话地址和模型投影，目录随会话作用域释放，模型目录与选择来自远端。插件不同步本机模型凭据；远端没有可用模型时列表为空并提示选择模型。
 - 远程新建入口调用原生 `uiWorkspace.startSession`；`connectBlank` 按远程工作区身份连接并合并同时发生的创建请求。原生 `openWorkspace` 保留导航取消、失败通知、主视图引用和草稿初始化。未指定工作区的新建操作沿用当前远端工作区。
 - 原生 Agent 插槽按会话身份提供远端 roster、开发工具设置、选择及错误状态；会话摘要保留完整投影，供原生 Agent 名称与空白会话匹配使用。原生工作区菜单订阅当前机器的工作区来源；目录浏览与工作区创建通过对应机器执行。
 - 全局 Remote 仅包装明确列出的 28 个会话、工作区及命令接口。`remoteInvocationIdentity` 根据官方描述符的参数 wire 名称检查直接身份参数、request 中的身份字段及 address.sessionId，目标为远程身份时分发到远端；普通标题和命令文字不参与身份判断。根模型目录、查询文字及全局配置接口保持原生来源。审批和问题 waterfall 通过对应会话的实际 Context 派发，结果通过该机器的 `$events/result` 返回。

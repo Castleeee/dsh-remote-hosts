@@ -1296,7 +1296,7 @@ export default function createPlugin(runtime) {
   function retainObserver(id) {
     let observer = state.native.retainObservers.get(id)
     if (observer !== undefined) return observer
-    observer = { snapshot: { referenceCount: 0, retainedBy: Object.create(null) }, listeners: new Set() }
+    observer = { snapshot: { referenceCount: 0, retainedBy: Object.create(null), retainedFacets: Object.create(null) }, listeners: new Set() }
     observer.source = {
       getSnapshot: () => observer.snapshot,
       subscribe: listener => { observer.listeners.add(listener); return () => observer.listeners.delete(listener) },
@@ -1328,10 +1328,14 @@ export default function createPlugin(runtime) {
 
   function publishNativeRetain(record) {
     const retainedBy = Object.create(null)
-    for (const source of record.references.values()) retainedBy[source] = (retainedBy[source] ?? 0) + 1
+    const retainedFacets = Object.create(null)
+    for (const reference of record.references.values()) {
+      retainedBy[reference.source] = (retainedBy[reference.source] ?? 0) + 1
+      for (const facet of reference.facets) retainedFacets[facet] = (retainedFacets[facet] ?? 0) + 1
+    }
     record.retained = (retainedBy.mainView ?? 0) > 0
     const observer = retainObserver(record.id)
-    observer.snapshot = { referenceCount: record.references.size, retainedBy }
+    observer.snapshot = { referenceCount: record.references.size, retainedBy, retainedFacets }
     for (const listener of observer.listeners) listener()
     ensureNativeRows()
   }
@@ -1340,7 +1344,8 @@ export default function createPlugin(runtime) {
     options.signal?.throwIfAborted()
     const token = {}
     record.live = true
-    record.references.set(token, options.source ?? 'plugin')
+    const facets = new Set(Object.entries(options.facets ?? {}).filter(([, enabled]) => enabled === true).map(([name]) => name))
+    record.references.set(token, { source: options.source ?? 'plugin', facets })
     publishNativeRetain(record)
     const released = new AbortController()
     const signal = options.signal === undefined ? released.signal : AbortSignal.any([released.signal, options.signal])

@@ -5736,15 +5736,16 @@ function installNativeAdapter(ctx, runtime, native, lifetime, operations) {
     const binding = sessions.binding(id);
     if (binding === void 0) throw new Error(`\u8FDC\u7A0B\u4F1A\u8BDD ${id} \u5C1A\u672A\u4FDD\u7559`);
     if (directories.has(binding)) return directories.get(binding);
+    const transport = hostTransport(parsed.hostId);
     let catalog = native.catalogs.get(parsed.hostId);
     if (catalog === void 0) {
-      catalog = new ctx.modelDirectories.catalog.constructor({ remote: hostTransport(parsed.hostId).remote });
+      catalog = new ctx.modelDirectories.catalog.constructor({ remote: transport.remote });
       native.catalogs.set(parsed.hostId, catalog);
     }
     const directory = new runtime.ModelDirectory(
-      hostTransport(parsed.hostId).remote.session,
+      (selection) => transport.remote.session.selectModel({ sessionId: id, ...selection }),
       id,
-      () => true,
+      () => void 0,
       catalog,
       binding.session.projections.faceOf("modelSelection"),
       () => binding.session.getSnapshot().blank
@@ -7650,7 +7651,7 @@ function createPlugin(runtime) {
   function retainObserver(id) {
     let observer = state.native.retainObservers.get(id);
     if (observer !== void 0) return observer;
-    observer = { snapshot: { referenceCount: 0, retainedBy: /* @__PURE__ */ Object.create(null) }, listeners: /* @__PURE__ */ new Set() };
+    observer = { snapshot: { referenceCount: 0, retainedBy: /* @__PURE__ */ Object.create(null), retainedFacets: /* @__PURE__ */ Object.create(null) }, listeners: /* @__PURE__ */ new Set() };
     observer.source = {
       getSnapshot: () => observer.snapshot,
       subscribe: (listener) => {
@@ -7682,10 +7683,14 @@ function createPlugin(runtime) {
   }
   function publishNativeRetain(record) {
     const retainedBy = /* @__PURE__ */ Object.create(null);
-    for (const source of record.references.values()) retainedBy[source] = (retainedBy[source] ?? 0) + 1;
+    const retainedFacets = /* @__PURE__ */ Object.create(null);
+    for (const reference of record.references.values()) {
+      retainedBy[reference.source] = (retainedBy[reference.source] ?? 0) + 1;
+      for (const facet of reference.facets) retainedFacets[facet] = (retainedFacets[facet] ?? 0) + 1;
+    }
     record.retained = (retainedBy.mainView ?? 0) > 0;
     const observer = retainObserver(record.id);
-    observer.snapshot = { referenceCount: record.references.size, retainedBy };
+    observer.snapshot = { referenceCount: record.references.size, retainedBy, retainedFacets };
     for (const listener of observer.listeners) listener();
     ensureNativeRows();
   }
@@ -7693,7 +7698,8 @@ function createPlugin(runtime) {
     options.signal?.throwIfAborted();
     const token = {};
     record.live = true;
-    record.references.set(token, options.source ?? "plugin");
+    const facets = new Set(Object.entries(options.facets ?? {}).filter(([, enabled]) => enabled === true).map(([name]) => name));
+    record.references.set(token, { source: options.source ?? "plugin", facets });
     publishNativeRetain(record);
     const released = new AbortController();
     const signal = options.signal === void 0 ? released.signal : AbortSignal.any([released.signal, options.signal]);

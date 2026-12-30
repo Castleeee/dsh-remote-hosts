@@ -118,13 +118,17 @@ export function installNativeAdapter(ctx, runtime, native, lifetime, operations)
     const binding = sessions.binding(id)
     if (binding === undefined) throw new Error(`远程会话 ${id} 尚未保留`)
     if (directories.has(binding)) return directories.get(binding)
+    const transport = hostTransport(parsed.hostId)
     let catalog = native.catalogs.get(parsed.hostId)
     if (catalog === undefined) {
-      catalog = new ctx.modelDirectories.catalog.constructor({ remote: hostTransport(parsed.hostId).remote })
+      catalog = new ctx.modelDirectories.catalog.constructor({ remote: transport.remote })
       native.catalogs.set(parsed.hostId, catalog)
     }
     const directory = new runtime.ModelDirectory(
-      hostTransport(parsed.hostId).remote.session, id, () => true, catalog,
+      selection => transport.remote.session.selectModel({ sessionId: id, ...selection }),
+      id,
+      () => undefined,
+      catalog,
       binding.session.projections.faceOf('modelSelection'), () => binding.session.getSnapshot().blank,
     )
     directories.set(binding, directory)

@@ -7,7 +7,7 @@
 要求本地 DSH `0.4.0-rc.1`、Node.js ≥`24.9.0` 和系统 OpenSSH。在 DSH 插件管理界面添加：
 
 ```text
-https://github.com/Castleeee/dsh-remote-hosts/releases/download/v0.0.8/dsh-remote-hosts-0.0.8.tgz
+https://github.com/Castleeee/dsh-remote-hosts/releases/download/v0.0.9/dsh-remote-hosts-0.0.9.tgz
 ```
 
 也可以在 [Releases](https://github.com/Castleeee/dsh-remote-hosts/releases) 下载 `.tgz` 文件和 `SHA256SUMS`，核对校验值后安装本地文件。安装包包含已构建的客户端，运行依赖由包管理器安装。Desktop profile 通过桌面应用的插件管理界面操作。
@@ -24,7 +24,7 @@ npm test
 npm run pack:release
 ```
 
-插件包中的 `client/client.js` 是构建产物。修改客户端源码后重新构建；安装 `dist-pack/dsh-remote-hosts-0.0.8.tgz`。`SHA256SUMS` 和对应发布说明也保存在该目录。
+插件包中的 `client/client.js` 是构建产物。修改客户端源码后重新构建；安装 `dist-pack/dsh-remote-hosts-0.0.9.tgz`。`SHA256SUMS` 和对应发布说明也保存在该目录。
 
 ## 安装到目标 profile
 
@@ -43,6 +43,8 @@ link:/absolute/path/to/dsh-remote-hosts
 远端 DSH 低于目标版本时，连接前显示“升级确认”：当前版本、目标版本、程序目录和保留的 `DSH_HOME`。点“升级并连接”后才会下载官方目标版本；下载阶段显示“升级 DSH 中…”和取消按钮，关闭窗口后继续在后台执行。安装包准备好后才停止插件托管的旧服务、切换版本、用原 `DSH_HOME` 重启并连接。点“暂不升级”不会修改远端。升级需要远端已有 Node.js ≥`24.9.0` 和 npm；多个运行服务或非插件托管的运行服务不会被自动停止，会提示先手动处理。升级后的会话和配置保留在原来的 `DSH_HOME`。
 
 远端工作区行悬停后可新建会话或移除工作区。移除会显示确认框，只取消远端工作区注册，保留文件夹和会话，并把会话移到“未分组”；目录已不存在时仍可移除。会话面板的环境信息使用远端工作区环境和远端目录检查，不会把远端路径拿到本机判断。
+
+远端会话使用远端 DSH 的模型目录和凭据，插件不会复制本机 API Key。远端没有可用模型时输入框显示“请选择模型”，已有消息会保留失败原因；需要先在远端 DSH 的模型设置中配置提供方和凭据。
 
 ## 安装异常
 
